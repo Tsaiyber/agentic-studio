@@ -55,6 +55,7 @@ class DeepAgentsSession:
         mount_mode: MountMode = MountMode.EXEC,
         db_registry: list[DbHandle] | None = None,
         skills_mounts: dict[str, str] | None = None,
+        checkpointer: Any = None,
     ) -> None:
         self._sid = session_id
         Path(workspace_root).mkdir(parents=True, exist_ok=True)
@@ -81,7 +82,7 @@ class DeepAgentsSession:
             from agentic_studio.infra.db_tools import make_db_tools
 
             tool_list += make_db_tools(self._db_registry, self._backend._run)
-        self._checkpointer = InMemorySaver()
+        self._checkpointer = checkpointer or InMemorySaver()
         self._agent = create_deep_agent(
             model=resolve_model(model),
             backend=self._backend,

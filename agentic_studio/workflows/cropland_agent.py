@@ -26,8 +26,34 @@ from agentic_studio.workflows.grounded_brief import BriefScope, run_brief
 
 
 def _make_brief_tools(plugin_dir: str, store: MetricStore, model_spec: str, workspace: str) -> list:
-    """两种外壳共用的工具：data_availability + generate_brief（带 in-loop 保真）。"""
+    """两种外壳共用的工具：list_skills/launch_skill + data_availability + generate_brief。"""
     verifier = Verifier(model_spec)
+    skills_root = Path(plugin_dir).parent  # 仓库内技能目录（人把 skill 放这里 = 挂载）
+
+    @tool
+    def list_skills() -> str:
+        """列出已挂载、可拉起的 skill（名称 + 简介）。当用户需求可能匹配别的 skill 时调用。"""
+        rows = []
+        for d in sorted(skills_root.iterdir()):
+            f = d / "SKILL.md"
+            if not f.is_file():
+                continue
+            desc = ""
+            for ln in f.read_text(encoding="utf-8").splitlines():
+                if ln.startswith("description:"):
+                    desc = ln.split(":", 1)[1].strip()
+                    break
+            rows.append(f"- {d.name}：{desc}")
+        return "已挂载 skill：\n" + "\n".join(rows)
+
+    @tool
+    def launch_skill(name: str) -> str:
+        """拉起（加载）一个已挂载的 skill：返回其 SKILL.md 全文作为后续操作的指引。
+        当用户需求匹配某个非当前 skill 时调用，据返回的指引行事。"""
+        f = skills_root / name / "SKILL.md"
+        if not f.is_file():
+            return f"无此 skill：{name}。可先调 list_skills 查看可用 skill。"
+        return f"已拉起 skill「{name}」，按以下指引执行：\n\n{f.read_text(encoding='utf-8')}"
 
     @tool
     def data_availability() -> str:
@@ -76,7 +102,7 @@ def _make_brief_tools(plugin_dir: str, store: MetricStore, model_spec: str, work
             f"{body}"
         )
 
-    return [data_availability, generate_brief]
+    return [list_skills, launch_skill, data_availability, generate_brief]
 
 
 def build_brief_agent(
@@ -112,12 +138,21 @@ def build_brief_session(
     - DB 仍经 MetricStore 安全取数（不挂 run_sql）。
     返回 SessionEngine（.prompt(msg) 流式事件 / .close()）。
     """
+    import sqlite3
+
+    from langgraph.checkpoint.sqlite import SqliteSaver
+
     from agentic_studio.infra.deepagents_engine import DeepAgentsSession
+    from agentic_studio.infra.session_registry import write_session_meta
 
     skill = (Path(plugin_dir) / "SKILL.md").read_text(encoding="utf-8")
     mounts = {"/skills": str(Path(plugin_dir).parent)}
     if corpus_dir:
         mounts["/corpus"] = corpus_dir
+    # 持久 checkpointer：会话线程态落 workspace/.thread.sqlite，同 session_id 跨进程可续跑。
+    Path(workspace_root).mkdir(parents=True, exist_ok=True)
+    write_session_meta(workspace_root, session_id, plugin=Path(plugin_dir).name)
+    conn = sqlite3.connect(str(Path(workspace_root) / ".thread.sqlite"), check_same_thread=False)
     return DeepAgentsSession(
         session_id=session_id,
         workspace_root=workspace_root,
@@ -125,4 +160,5 @@ def build_brief_session(
         tools=_make_brief_tools(plugin_dir, store, model_spec, workspace_root),
         system_prompt=skill,
         skills_mounts=mounts,
+        checkpointer=SqliteSaver(conn),
     )

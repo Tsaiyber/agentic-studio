@@ -249,8 +249,16 @@ SessionSpec:
 
 **实测（`scripts/experiments/cropland_session_test.py`）**：agent `ls /` → `/corpus /skills`；`ls /skills` → 3 个技能（含 cropland-spatiotemporal）；`ls /corpus` → reference.md + 耕地简报 md；read SKILL/outline/style；生成简报落 VFS `/manuscript.md`（成都真实数 486.47→499.60，无虚构）+ `/evidence/`+`/judgment_queue.md`。⇒ **统一 workspace（参考文档+DB+md/txt + 产物状态面）成立**。
 
-### 12.7 仍待办
-- **持久 checkpointer**：DeepAgentsSession 当前 `InMemorySaver`（不跨进程）→ SqliteSaver + session 注册表（M4）。
-- **skill 动态拉起**：当前 policy 走 system_prompt；SkillsMiddleware 式"人/agent 按需 launch_skill"留作增量。
-- **确定性派生层**：变化量/占比由 MetricStore 算好作证据，减少模型算术错误（见 §12.3）。
-- **残留**：模型偶把区间首年误标"三调2019"（verifier 已捕获入队）；单地区 scope 下市州下钻节空→gap。
+### 12.7 待办（已完成 2026-06-10）
+- ✅ **持久 checkpointer**：`DeepAgentsSession` 加 `checkpointer` 参数（默认 InMemorySaver）；`build_brief_session`
+  用 `SqliteSaver`（`langgraph-checkpoint-sqlite`）落 `workspace/.thread.sqlite`。`infra/session_registry.py`
+  写/列 `.session.json`。**实测**：session 关闭后用同 session_id+workspace 重开，记得上轮事实（"张三"）→ 跨重开恢复。
+- ✅ **确定性派生层**：`MetricStore._summarize` 把期初/期末/累计变化/变化率%/年均算好写进证据，模型直接引用。
+  **实测**：成都累计+13.13万亩/+2.70%/年均+4.38；破碎度年均**+0.01**（修正模型曾错的+0.02）。
+- ✅ **skill 动态拉起**：`_make_brief_tools` 加 `list_skills()`+`launch_skill(name)`——人把 skill 放 `/skills` 即挂载，
+  agent 按需拉起其 SKILL.md。**实测**：列出 3 个挂载 skill；launch 返回 SKILL.md / 诚实拒绝不存在。
+
+### 12.8 残留小项
+- 模型偶把区间首年误标"三调2019"（verifier 已捕获入队；派生层提供期初年应进一步缓解）。
+- 单地区 scope 下市州下钻节空→gap（可对单地区跳过下钻节）。
+- SqliteSaver 连接生命周期：当前每会话开新连接、close 不关 checkpointer 连接（轻微泄漏，量小；后续纳入 close）。
