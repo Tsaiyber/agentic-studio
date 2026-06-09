@@ -239,6 +239,18 @@ SessionSpec:
 - ⇒ **意图→拉起 skill→按 scope 执行→无数据诚实提示** 全链路通（goal 三部分达成）。
 - 已知小瑕：弱模型偶发多余工具调用（已在指引加约束收敛）；单地区时"市州下钻"节在 breakdown=off 下空→标 gap（合理，后续可对单地区跳过下钻节）。
 
-### 12.6 仍待办
-- 这条竖切是 **langgraph 对话层 + 工具**，但 VFS/workspace 仍是普通磁盘目录（未上 Mirage）；持久 checkpointer（SqliteSaver）、Mirage workspace-as-state、与 §1–§7 平台的完整合流留待 M2 收尾/M4。
-- 确定性派生层（变化量/占比由 MetricStore 算好，减少模型算术错误，见 §12.3 发现）。
+### 12.6 统一 workspace（Mirage，已落地并验证 2026-06-10）
+两种对话外壳共用同一组工具（`cropland_agent._make_brief_tools`）：
+- `build_brief_agent`：裸 langgraph（无 VFS，快速验证）。
+- **`build_brief_session`：DeepAgentsSession（Mirage 统一 workspace）** —— 这是「统一 workspace」的落点。
+  - 一个 Mirage VFS workspace 同时挂：`/`（产物，DiskResource(workspace_root)）、`/skills`（技能源目录）、`/corpus`（参考文档+md/txt，只读）。
+  - 产物 `/manuscript.md`+`/evidence/`+`/judgment_queue.md` = **workspace-as-state**；agent 经 VFS 文件工具（ls/read_file）读 skill、读参考文档、读产物再汇报（**read-from-artifact**，结构性防"谈没读过的文件"那类失真）。
+  - **DB 仍经 MetricStore 安全取数**（不挂 run_sql）——三类源（DB / 参考文档 / md-txt）在同一 workspace 各司其职。
+
+**实测（`scripts/experiments/cropland_session_test.py`）**：agent `ls /` → `/corpus /skills`；`ls /skills` → 3 个技能（含 cropland-spatiotemporal）；`ls /corpus` → reference.md + 耕地简报 md；read SKILL/outline/style；生成简报落 VFS `/manuscript.md`（成都真实数 486.47→499.60，无虚构）+ `/evidence/`+`/judgment_queue.md`。⇒ **统一 workspace（参考文档+DB+md/txt + 产物状态面）成立**。
+
+### 12.7 仍待办
+- **持久 checkpointer**：DeepAgentsSession 当前 `InMemorySaver`（不跨进程）→ SqliteSaver + session 注册表（M4）。
+- **skill 动态拉起**：当前 policy 走 system_prompt；SkillsMiddleware 式"人/agent 按需 launch_skill"留作增量。
+- **确定性派生层**：变化量/占比由 MetricStore 算好作证据，减少模型算术错误（见 §12.3）。
+- **残留**：模型偶把区间首年误标"三调2019"（verifier 已捕获入队）；单地区 scope 下市州下钻节空→gap。
