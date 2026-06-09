@@ -76,8 +76,10 @@ def _ev_block(evidence: list[dict]) -> str:
     )
 
 
-def compose_section(model: Any, section: dict, ev_block: str, lang: str, target: int) -> str:
+def compose_section(model: Any, section: dict, ev_block: str, lang: str, target: int, style: str = "") -> str:
     sys = _COMPOSE_SYS.format(lang=lang, target=target or 800)
+    if style:
+        sys += f"\n\n【文风指南（须遵循）】\n{style}"
     user = (
         f"【章节规格】\n标题：{section.get('title', '')}\n"
         f"内容要求：{section.get('content', '')}\n"
@@ -87,8 +89,10 @@ def compose_section(model: Any, section: dict, ev_block: str, lang: str, target:
     return getattr(model.invoke([("system", sys), ("human", user)]), "content", "").strip()
 
 
-def expand_section(model: Any, ev_block: str, text: str, wc: int, target: int, lang: str) -> str:
+def expand_section(model: Any, ev_block: str, text: str, wc: int, target: int, lang: str, style: str = "") -> str:
     sys = _EXPAND_SYS.format(wc=wc, target=target, lang=lang)
+    if style:
+        sys += f"\n\n【文风指南（须遵循）】\n{style}"
     user = f"【证据】\n{ev_block}\n\n【当前正文】\n{text}"
     return getattr(model.invoke([("system", sys), ("human", user)]), "content", "").strip()
 
@@ -99,6 +103,7 @@ def write_section(
     model_spec: str,
     *,
     lang: str = "中文",
+    style: str = "",  # 文风指南（plugin 供，policy 外置）；附加进 compose/expand 系统提示
     max_expand: int = MAX_EXPAND,
     verifier: Any = None,  # 有 .verify(claim, source)→(verdict,reason) 则 in-loop 保真（§8）
     on_event: Callable[[str, Any], None] | None = None,
@@ -113,7 +118,7 @@ def write_section(
     sid = section.get("id", "?")
     target = section.get("word_count") or 0
 
-    text = compose_section(model, section, ev, lang, target)
+    text = compose_section(model, section, ev, lang, target, style)
     if on_event:
         on_event("compose", {"section": sid, "wc": count_words(text)})
 
@@ -125,7 +130,7 @@ def write_section(
             break
         if on_event:
             on_event("expand", {"section": sid, "wc": wc, "target": target})
-        text = expand_section(model, ev, text, wc, target, lang)
+        text = expand_section(model, ev, text, wc, target, lang, style)
 
     # ── 确定性自检 → 判断队列条目 ──
     items: list[JudgmentItem] = []

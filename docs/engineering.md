@@ -1,0 +1,225 @@
+# agentic-studio 工程设计：对话 + grounded-write 整合
+
+> 本文是**工程/整合规范**（怎么搭），与 `architecture.md`（为什么——控制论地基、§1–§24 设计原理）互补。
+> 范围：把已验证的 grounded-write 能力内核，与已有 deepagents/Mirage 平台，在一个**对话外壳**下整合成生产形态。
+> 分支：`engineering`（基于 `master` baseline `34e09ea`）。状态：设计稿，待评审后编码。
+
+---
+
+## 1. 总体形态
+
+三个生产需求——**① session 管理、② 工作空间 VFS、③ 对话 + grounded-writing**——映射到三层，且平台已能承接（接口已核，见 §3）。
+
+```
+对话 Session（DeepAgentsSession = langgraph thread + checkpointer）          ── ① session 管理
+│
+├─ Workspace VFS（Mirage，DiskResource 挂在 "/"；workspace_root 即真实磁盘目录）── ② 工作空间
+│    ├─ /manuscript.md   /evidence/{manifest.json,pool.md}   /plan.md   /judgment_queue.md
+│    │        ↑ grounded-write 往 workspace_root 磁盘写，agent VFS 在 "/" 立即可见
+│    ├─ /corpus       （只读挂语料源目录；亦可纯内存 CorpusService，不必挂）
+│    ├─ /db/<alias>   （只读 Postgres VFS + run_sql 工具）
+│    └─ /skills       （SKILL.md，SkillsMiddleware 扫描）
+│
+├─ 工具/能力（经 build_session(tools=…) 注入 create_deep_agent）
+│    ├─ grounded-write 工具集：research / write_section / revise / assemble / grounded_write
+│    │        ↑ 包已验证的 fanout+compose（确定性护栏不丢），读写 VFS 与共享证据池
+│    ├─ run_sql · list_databases（DB 通道）· web 搜索/抓取
+│    └─ deepagents 自带文件工具 ls/read/write/edit（细改 manuscript 用）
+│
+└─ policy = grounded-write SKILL.md：draft-first、何时研究/写、呈递判断队列、接受注入   ── ③ 对话+grounded-writing
+```
+
+**论点落地（harness-1）**：平台 = harness（持会话+VFS 可恢复态、调工具、加载 skill）；确定性研究/写作循环 = 能力（当工具调）；SKILL.md = policy；**workspace VFS = 共享状态**（对话轮次与 grounded-write 产出读写同一份）。外层 deepagents 对话 ReAct + 内层确定性循环 = hybrid。
+
+---
+
+## 2. 分层与模块边界
+
+沿用架构不变量 3（deepagents/langgraph/mirage/docling **只在 infra/**；core 纯 pydantic）。
+
+| 层 | 模块 | 状态 | 职责 |
+|---|---|---|---|
+| core | `core/{task,workflow,judgment,index,state}.py` | 有 | 纯 pydantic 契约。本期**新增** `SessionSpec`（会话装配规范，见 §6） |
+| 能力内核 | `infra/research/*`、`infra/writing/compose.py` | 有（已验证） | fanout、研究子环、compose 微环。**不改逻辑**，仅被工具层调用 |
+| **工具层（新）** | `infra/grounded_write_tools.py` | **新建** | `CorpusService`（会话级语料+证据池）+ `make_grounded_write_tools(svc, workspace_root)` → LangChain 工具列表 |
+| 平台 | `infra/{deepagents_engine,mirage_backend,session,resources,db_tools,web}.py` | 有 | 会话引擎、VFS、DB 通道。**新增**持久 checkpointer（§6） |
+| 装配 | `session/build.py`、`session/runner.py` | 有 | **扩展** `build_session` / 新增 grounded-write 会话构建器 |
+| policy | `skills/grounded-write/SKILL.md` | **新建** | 对话 agent 怎么驾驭工具集（draft-first、判断队列、注入） |
+| 入口 | `cli.py` | 有 | **新增** `write` 对话子命令（区别于 `research` 的 deepresearch） |
+
+**新建文件清单**：`infra/grounded_write_tools.py`、`skills/grounded-write/SKILL.md`、`core` 里的 `SessionSpec`、（§6）持久 checkpointer 适配 + session 注册表。
+
+---
+
+## 3. 平台接口（已核准，编码依据）
+
+源：`infra/deepagents_engine.py`。
+
+- **workspace_root = 真实磁盘目录**：`DiskResource(root=workspace_root)` 挂 `/`。⇒ grounded-write 写 `workspace_root/manuscript.md` 等，agent VFS `/manuscript.md` 立即可见，**零额外管道**。
+- **工具注入**：`DeepAgentsSession(tools=[...])` → `create_deep_agent(tools=…)`。grounded-write 工具直接进列表。
+- **DB**：`db_registry` → 各库挂 `/db/<alias>`（只读）+ `make_db_tools` 注入 `run_sql`/`list_databases`。
+- **skill**：`skills_mounts={"/skills": <host>}` 挂只读 + `create_deep_agent(skills=[...])`。
+- **事件**：`prompt(msg)` 产 `turn_start / text_delta / tool_start / tool_end / agent_end / error`。
+- **缺口**：`checkpointer=InMemorySaver()` 不跨进程；`snapshot()` 仅打包 workspace，线程态未持久 → §6 待补。
+
+---
+
+## 4. Workspace VFS 布局
+
+一会话一目录（`workspace_root`），既是 grounded-write 产出地，也是 agent/用户共享读写面。
+
+```
+<workspace_root>/
+  manuscript.md            正文（[N] 编号 + 参考文献）；grounded-write 写、agent 可细改
+  plan.md                  大纲/scope 计划（澄清+planning 产出）
+  evidence/
+    manifest.json          node_id → {title, importance, scopes, notes}（去重证据池元信息）
+    pool.md                bridge 排序的人读视图
+    <section>.md           （可选）逐节导出的引用证据
+  judgment_queue.md        判断队列（按杠杆排序，GATE② 给人裁决）
+  .session.json            SessionSpec 快照（corpus 配置、model、created、title）——供续跑
+```
+
+全文经 node_id 回 CorpusService 取（§5），不冗存进 manifest（轻量、可审计）。
+
+---
+
+## 5. grounded-write 工具集（D1 = 拆开多工具）
+
+工厂 `make_grounded_write_tools(svc: CorpusService, workspace_root: str) -> list[Tool]`，每个工具是薄包装：调已验证内核 + 读写 VFS/池 + 回简短结构化结果给对话 agent。
+
+| 工具 | 签名（语义） | 内核调用 | 副作用 |
+|---|---|---|---|
+| `research` | `research(scope: str, depth: int=2, width: int=5) -> {evidence, bridges, top}` | `research_fanout` | 合并进 `svc.pool`，写 `evidence/manifest.json`+`pool.md` |
+| `write_section` | `write_section(section_id, title, spec, target_words?) -> {words, dangling, items}` | `PoolSelector.select` + `compose.write_section` | 更新 `manuscript.md` 该节，追加判断项 |
+| `revise` | `revise(section_id, instruction) -> {...}` | 回边：按指令重研究该 scope 或重写该节 | 更新对应节 + 证据 |
+| `assemble` | `assemble() -> {path}` | `grounded_write.assemble` | `[node_id]→[N]` 重编号 + 参考文献，定稿 `manuscript.md` |
+| `grounded_write` | `grounded_write(outline: list[section]) -> {...}` | `generate_v0`（研究→写→assemble 全量） | 一次产出 v0（便捷组合） |
+
+**判断队列**：工具把产出的 `JudgmentItem` 累加写 `judgment_queue.md`（按 `leverage` 排序）；对话 agent 据 SKILL.md 把高杠杆项摆给用户（GATE②）。
+
+**细粒度修改**：normal 文件工具（read/edit `manuscript.md`）覆盖"agent+大纲就能改"的轻量场景——不必每次走 research。
+
+---
+
+## 6. CorpusService 与会话生命周期
+
+### 6.1 CorpusService（会话级，§D2）
+```
+CorpusService:
+  searcher: CorpusSearcher | MdNodeSearcher   # bge-m3 矩阵，建一次（.cache 命中秒级）
+  pool: dict[node_id, dict]                    # 跨工具调用累积的去重证据池（fanout 合并入）
+  selector: PoolSelector                       # 池增长后重建，供 write_section 选材
+  merge(new_pool)                              # research 工具调用后并入（merge_pools 语义）
+```
+开会话时按 `SessionSpec.corpus` 建一次，注入所有 grounded-write 工具的闭包；**绝不每次工具调用重建矩阵**。
+
+### 6.2 SessionSpec（core，新增，纯 pydantic）
+```
+SessionSpec:
+  session_id: str
+  workspace_root: str
+  corpus: CorpusRef        # cards/abstracts 路径 或 md 书目录 + tag + embed_cache
+  model: str
+  db_specs: list[(alias, dsn)] = []
+  title: str = ""
+  created: str             # 由调用方传时间戳（脚本内不可 Date.now，外部注入）
+```
+开会话时落 `<workspace_root>/.session.json`。
+
+### 6.3 持久化与续跑（§D3，缺口修复）
+- **线程态**：`InMemorySaver` → langgraph 持久 checkpointer（首选 `SqliteSaver`，库放 `<workspace_root>/.thread.sqlite`）。在 `deepagents_engine` 加 `checkpointer` 注入点。
+- **workspace**：已在磁盘。
+- **续跑** = 读 `.session.json` → 重开 workspace 目录 + 同 `thread_id` 的 checkpointer + 重建 CorpusService（矩阵从 `.cache` 秒回、池从 `evidence/manifest.json` + node_id 回取重建）。
+- **session 注册表**：一个轻量 `sessions.json`（或 sqlite）：`session_id → {workspace_root, title, created}`，供 `list` / `resume`。
+
+---
+
+## 7. 对话 policy = `grounded-write` SKILL.md
+
+把"对话怎么驾驭工具集"externalize 成 skill（= 提示词/DAG 分离落到对话层），而非硬编码进引擎。要点：
+- **draft-first**：先按信息地平线产 v0，不追求一次完备（架构边界一）。
+- **节奏**：澄清大纲 → `research` 铺证据池 → 逐节 `write_section` → `assemble` → 把 `judgment_queue.md` 高杠杆项摆给用户。
+- **接注入**：用户给修改意图 → `revise(section, 指令)` 回边，不重跑全篇。
+- **何时呈人（GATE②）**：矛盾/方向/未核实载荷论断入队呈递；微观可自纠的不打扰（架构 §8 判断队列）。
+
+内层循环的提示词（`loop._system`、`fanout._PLAN_SYS`、`compose._COMPOSE_SYS`、`verify.VERIFY_SYS`）后续收进 `prompts/` registry（独立工序，不阻塞本整合）。
+
+---
+
+## 8. 一个对话轮的数据流
+
+```
+用户:"用 /corpus 写一份关于 X 的报告"
+  → 对话 agent（依 SKILL.md）：澄清/定大纲 → 写 plan.md
+  → 调 research("X 的子范围…")  → fanout 15~18 并行 → 合并入 svc.pool → 写 evidence/
+  → 逐节 write_section(...)      → PoolSelector 选材 → compose 微环 → 写 manuscript.md 各节 + 判断项
+  → assemble()                   → [N] 重编号 + 参考文献 → 定稿 manuscript.md
+  → agent 回复摘要 + 摆出 judgment_queue.md 高杠杆项
+用户:"第3节论点太弱，补 Y"
+  → revise("3", "补 Y")          → 回边重研究/重写该节 → 更新 manuscript + evidence
+（全程 workspace VFS 是单一真相源；会话线程态由 checkpointer 持久，可续跑）
+```
+
+---
+
+## 9. 关键决策记录（本次已定）
+
+- **D1 拆开多工具**（research/write_section/revise/assemble + grounded_write 组合）——对话驱动、注入/回边自然。
+- **D2 CorpusService 会话级**——矩阵建一次、跨调用复用、池累积。
+- **D3 持久 checkpointer（SqliteSaver）+ session 注册表**——支持续跑/列举。
+- **D4 工具在 `infra/grounded_write_tools.py`**——deepagents/mirage 仍只在 infra，核心保持纯。
+- **D5 对话 policy = SKILL.md**——提示词/DAG 分离落到对话层。
+- **LangGraph 立场**（2026-06-10）：不整体采用；deepagents 已在 agent 节点层 = langgraph。仅当宏观生命周期出现具体失败（注入循环续不上、人环 gate 要持久暂停）时，经既有 `ControlMode`/`graph_factory` 缝把那一段毕业成显式图。微循环与动态深度 fanout 维持手搓。
+
+---
+
+## 10. 里程碑 / 构建次序
+
+1. **M1 工具层**：`infra/grounded_write_tools.py`（`CorpusService` + `make_grounded_write_tools`）。单测：脱离会话直接调工具，验证写 VFS + 池累积 + 判断项。
+2. **M2 对话纵切**：`SessionSpec` + grounded-write 会话构建器 + `cli write` 子命令 + 最小 `grounded-write` SKILL.md。端到端：对话里触发研究→写→assemble→判断队列，真实语料跑通。
+3. **M3 注入回边**：`revise` 工具 + SKILL.md 注入节奏。验证"第N节补X"回边更新。
+4. **M4 持久化**：SqliteSaver checkpointer + session 注册表 + `cli list/resume`。验证跨进程续跑。
+5. **（增量）** 内层 prompts registry；GATE② 显式 interrupt（若 M3 暴露需求）；全文/数值/公式通路（已 defer）。
+
+---
+
+## 11. 开放项
+
+- **持久 checkpointer**：langgraph `SqliteSaver` 与 deepagents `create_deep_agent` 的兼容性需实测（M4 第一件事）。
+- **GATE② 人环暂停**：v0 用"agent 摆队列、用户下轮回话"的软形态；若需硬暂停/恢复（长任务跨会话），再上 langgraph `interrupt()`。
+- **全文/数值/公式 grounding**：已 defer（首期散文/报告类）。见 `architecture.md` §13.1/§14 与记忆 `fulltext-formula-path-decision`。
+- **多会话共享语料**：同一 corpus 的 CorpusService 是否跨会话单例（省内存/重建）——M4 后按需。
+
+---
+
+## 12. 能力 vs plugin + 安全 DB 取数（已落地并验证，2026-06-10）
+
+### 12.1 分层：grounded-write 是**能力**，领域是**plugin（skill-set）**
+- **能力（通用引擎）**：研究/写作/验证/判断队列 + 驱动器，领域无关。
+- **plugin（渐进式 skill-set）**：把某领域的全部特化打包——**从哪取数、数据格式、大纲模板、文风**。
+  落在 `skills/<domain>/`：`SKILL.md`（入口，渐进式指针）+ `outline.yaml`（大纲+每节指标绑定）+ `style.md`（文风）。
+  能力消费 plugin → 换 plugin 即换领域。首个 plugin：`skills/cropland-spatiotemporal/`（耕地时空演变简报）。
+- 驱动器 `workflows/grounded_brief.py::run_brief(plugin_dir, store, model, workspace)`：领域无关，读 plugin
+  → 逐叶子节按 `evidence` 规格取数 → `write_section(style=…)` 撰写 → 装配引用 + 数据来源脚注。
+
+### 12.2 安全 DB 访问（**agent 不写 SQL、不直连库**）
+`infra/data/metric_store.py::MetricStore`——结构化数据的安全中介层：
+- **只读**：连接即 `SET default_transaction_read_only=on` + `statement_timeout`（服务端拒写/拒慢）。
+- **白名单**：indicator_code 必在库内 `*_meta`、region 必在 region 维表，否则拒绝；表名写死（两个宽表视图）、值走参数占位符、无字符串拼接。
+- **具名查询**：只暴露 `series(code,region)`/`by_region(code,year)` 等原语，**不暴露 run_sql**。
+- **产物是证据**：`as_evidence()`→`{id,title,text,importance=very_high,source}`，与语料证据同构，喂 write_section；
+  agent 全程只见证据行，永不见 SQL。这是架构「DB 双通道」面向 grounded-write 的**安全版**（区别于会给 agent SQL 的 Mirage `run_sql` 工具）。
+
+### 12.3 已验证（端到端，`scripts/experiments/cropland_brief_test.py`）
+四川省耕地时空演变简报，13 节按大纲、24 条 DB 证据、deepseek 撰写：
+- ✅ 数字全部 grounded 自 DB（FARMLAND_AREA 2019=7840.75 等核对一致）、引用 `[N]` + 数据来源脚注完整。
+- ✅ 三道安全护栏实测拦截（未知指标 / 未知地区 / 写操作）。
+- ✅ 人均耕地（库内无人口指标）**如实标注数据缺口、不杜撰** → 判断队列 gap。
+- ✅ **保真层抓到模型自算的派生数错误**（破碎度年度变化、坡度累计量）→ 判断队列（按杠杆排序：矛盾 L5 > 未核实 L4 > 缺口 L3）。
+- **发现**：简报需大量派生量（变化量/占比/累计），模型会自行计算并可能算错；当前由 in-loop verify 逐条核对升队列。
+  后续可加**确定性派生层**（变化量/占比由 MetricStore 算好作为证据，减少模型算术），降低这类 contradiction。
+
+### 12.4 接入说明
+- DSN 经 env `CROPLAND_DSN` 注入（不硬编码密码）。`MetricStore` 依赖 `psycopg`（运行时 `--with "psycopg[binary]"`，后续进 `pg` extra）。
+- 这条竖切**尚未接对话 session**（仍脚本驱动）；接 §1–§7 的对话外壳（M2）后，`grounded_brief`/`MetricStore` 即作为会话内工具被对话 agent 调用。
