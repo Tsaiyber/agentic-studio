@@ -222,4 +222,23 @@ SessionSpec:
 
 ### 12.4 接入说明
 - DSN 经 env `CROPLAND_DSN` 注入（不硬编码密码）。`MetricStore` 依赖 `psycopg`（运行时 `--with "psycopg[binary]"`，后续进 `pg` extra）。
-- 这条竖切**尚未接对话 session**（仍脚本驱动）；接 §1–§7 的对话外壳（M2）后，`grounded_brief`/`MetricStore` 即作为会话内工具被对话 agent 调用。
+
+### 12.5 scope 参数化 + 对话 agent（M2 langgraph 竖切，已验证 2026-06-10）
+**scope 参数化**（`grounded_brief.BriefScope`）：`{regions:[多地区可对比], years:(lo,hi), breakdown, sections:[顶层章节]}`。
+- `MetricStore.series(code,region,years=)` 支持年份过滤；`available_regions()`/`has_data(region)` 暴露数据存在性。
+- 实测：库内**仅省级(1)+市州级(21)有数据，区县无**；成都市 2020–2023 / 成都+绵阳对比 取数正确。
+
+**对话 agent**（`workflows/cropland_agent.py`，langgraph `create_react_agent`，按用户定的"session 内对话层用 langgraph"）：
+- **policy = SKILL.md**（plugin 的 SKILL.md 挂为系统提示）+ 职责指引（意图→scope→执行→诚实）。
+- **工具**：`data_availability()`（诚实数据存在性）+ `generate_brief(regions,year_from,year_to,breakdown,sections)`（按 scope 拉起 `run_brief`）。
+- 会话记忆 `MemorySaver`（thread；跨进程持久 → SqliteSaver，M4）。
+
+**已验证（`scripts/experiments/cropland_agent_test.py`，两轮对话）**：
+- 轮1「成都市2020到2023耕地数量和结构变化」→ agent 先 `data_availability` → 正确解析 `generate_brief(['成都市'],2020,2023,breakdown=False,['1','3'])` → 4 节/13 证据，如实报人均缺口。
+- 轮2「巴中市恩阳区能做吗」→ 识别区县 → **如实告知"数据库只到市州级、无区县数据"** + 给替代（巴中市）。
+- ⇒ **意图→拉起 skill→按 scope 执行→无数据诚实提示** 全链路通（goal 三部分达成）。
+- 已知小瑕：弱模型偶发多余工具调用（已在指引加约束收敛）；单地区时"市州下钻"节在 breakdown=off 下空→标 gap（合理，后续可对单地区跳过下钻节）。
+
+### 12.6 仍待办
+- 这条竖切是 **langgraph 对话层 + 工具**，但 VFS/workspace 仍是普通磁盘目录（未上 Mirage）；持久 checkpointer（SqliteSaver）、Mirage workspace-as-state、与 §1–§7 平台的完整合流留待 M2 收尾/M4。
+- 确定性派生层（变化量/占比由 MetricStore 算好，减少模型算术错误，见 §12.3 发现）。

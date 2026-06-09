@@ -14,7 +14,7 @@ SQL 全部在本文件内写死、仅以白名单内的 indicator_code / region_
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 _RAW_VIEW = "vw_region_time_indicator_raw"
@@ -86,18 +86,41 @@ class MetricStore:
         rows = self._q("select distinct year from time_dimension order by year")
         return [int(r[0]) for r in rows if r[0] is not None]
 
-    def series(self, code: str, region: str = _PROVINCE) -> MetricSeries:
-        """某指标在某地区的历年时序（具名查询，参数化、只读）。"""
+    def series(
+        self, code: str, region: str = _PROVINCE, *, years: tuple[int, int] | None = None
+    ) -> MetricSeries:
+        """某指标在某地区的历年时序（具名查询，参数化、只读）。years=(lo,hi) 可限定年份区间。"""
         view = self._check(code, region)
-        rows = self._q(
+        sql = (
             f"select year, value from {view} "
-            "where indicator_code = %s and region_name = %s and year is not null "
-            "order by year",
-            (code, region),
+            "where indicator_code = %s and region_name = %s and year is not null"
         )
+        params: tuple = (code, region)
+        if years:
+            sql += " and year between %s and %s"
+            params += (int(years[0]), int(years[1]))
+        rows = self._q(sql + " order by year", params)
         name, unit, _ = self._meta[code]
         pts = [(int(y), float(v)) for y, v in rows if v is not None]
         return MetricSeries(code=code, name=name, unit=unit, region=region, points=pts)
+
+    def available_regions(self) -> dict[str, list[str]]:
+        """实际**有指标数据**的地区，按层级分组（用于诚实提示"有没有这个粒度"）。"""
+        rows = self._q(
+            "select r.level, v.region_name from "
+            f"(select distinct region_name from {self._RAW_VIEW}) v "
+            "join region r on r.name = v.region_name order by r.level, v.region_name"
+        )
+        out: dict[str, list[str]] = {}
+        for level, name in rows:
+            out.setdefault(level, []).append(name)
+        return out
+
+    def has_data(self, region: str) -> bool:
+        """该地区是否有指标数据（区县通常无 → 诚实返回 False）。"""
+        return bool(self._q(
+            f"select 1 from {self._RAW_VIEW} where region_name = %s limit 1", (region,)
+        ))
 
     def by_region(self, code: str, year: int, *, parent: str = _PROVINCE) -> list[tuple[str, float]]:
         """某指标某年在 parent 下各子地区（市州）的值，按值降序。"""
@@ -113,18 +136,21 @@ class MetricStore:
         return [(rn, float(val)) for rn, val in rows]
 
     # ───────────────────────── 证据渲染（喂 grounded-write）─────────────────────────
-    def as_evidence(self, code: str, region: str = _PROVINCE) -> dict[str, Any] | None:
+    def as_evidence(
+        self, code: str, region: str = _PROVINCE, *, years: tuple[int, int] | None = None
+    ) -> dict[str, Any] | None:
         """把历年时序渲染成一条证据记录（{id,title,text,importance,source}）。
 
         DB 为权威源 → importance=very_high（compose 可直接断言，见 §8 佐证强度）。
-        text 是紧凑事实表述，含出处 code，供 write_section 以 [id] 引用。
+        text 是紧凑事实表述，含出处 code，供 write_section 以 [id] 引用。years 限定年份区间。
         """
-        s = self.series(code, region)
+        s = self.series(code, region, years=years)
         if not s.points:
             return None
         body = "；".join(f"{y}年 {v:.2f}{s.unit}" for y, v in s.points)
         # 证据 id 须为 [0-9A-Za-z_]（与 compose 的 [id] 引用正则一致）。省级用 code，其它地区附数字后缀。
-        nid = code if region == _PROVINCE else f"{code}_{abs(hash(region)) % 10000}"
+        rsuffix = "" if region == _PROVINCE else f"_{abs(hash(region)) % 10000}"
+        nid = f"{code}{rsuffix}"
         text = f"{region}{s.name}（{s.unit}）历年数据：{body}。来源：耕地时空演变数据库指标 {code}。"
         return {
             "id": nid,

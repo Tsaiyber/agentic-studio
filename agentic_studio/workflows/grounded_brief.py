@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,21 @@ from agentic_studio.infra.data import MetricStore
 from agentic_studio.infra.writing import write_section
 
 _CITE = re.compile(r"\[([0-9A-Za-z_]+)\]")
+
+
+@dataclass
+class BriefScope:
+    """简报范围（对话意图解析的落点）：地区（可多，支持对比）、年份区间、是否下钻分区。"""
+
+    regions: list[str] = field(default_factory=lambda: ["四川省"])
+    years: tuple[int, int] | None = None      # None = 全部年份
+    breakdown: bool = True                     # 是否做省→市州下钻（by_region 节）
+    sections: list[str] = field(default_factory=list)  # 顶层章节 id（如 ["1","3"]）；空=全部
+
+    def label(self) -> str:
+        yr = f"{self.years[0]}—{self.years[1]}年" if self.years else "历年"
+        sec = f"，章节 {'/'.join(self.sections)}" if self.sections else ""
+        return f"{'、'.join(self.regions)}（{yr}{sec}）"
 
 
 def load_plugin(plugin_dir: str) -> dict:
@@ -49,22 +65,35 @@ def _leaves(outline: dict) -> list[dict]:
     return out
 
 
-def _gather(section: dict, store: MetricStore, region: str) -> list[dict]:
-    """按节的 evidence 规格调 MetricStore 取证据（series / by_region）。"""
+def _clamp_year(y: int, scope: BriefScope) -> int:
+    if scope.years:
+        return max(scope.years[0], min(scope.years[1], y))
+    return y
+
+
+def _gather(section: dict, store: MetricStore, scope: BriefScope) -> list[dict]:
+    """按节的 evidence 规格 + scope（地区/年份/下钻）调 MetricStore 取证据。
+
+    - series：对 scope.regions 每个地区各取一条（多地区即天然支持对比）。
+    - by_region：仅当 breakdown 开；对 scope 中的省级地区做下钻（市级有数据，区县无 → 自然为空）。
+    """
     evs: list[dict] = []
     for spec in section.get("evidence", []) or []:
         kind, code = spec.get("kind"), spec.get("code")
         try:
             if kind == "series":
-                e = store.as_evidence(code, spec.get("region", region))
-            elif kind == "by_region":
-                e = store.region_evidence(code, int(spec["year"]), parent=spec.get("parent", region))
-            else:
-                e = None
+                for r in scope.regions:
+                    e = store.as_evidence(code, spec.get("region", r), years=scope.years)
+                    if e:
+                        evs.append(e)
+            elif kind == "by_region" and scope.breakdown:
+                yr = _clamp_year(int(spec["year"]), scope)
+                for r in scope.regions:
+                    e = store.region_evidence(code, yr, parent=spec.get("parent", r))
+                    if e:
+                        evs.append(e)
         except ValueError:
-            e = None  # 白名单拒绝 → 当作无此证据
-        if e:
-            evs.append(e)
+            continue  # 白名单/无数据 → 当作无此证据（诚实留空，后续标缺口）
     return evs
 
 
@@ -96,14 +125,16 @@ def run_brief(
     model_spec: str,
     workspace: str,
     *,
+    scope: BriefScope | None = None,
     verifier: Any = None,
     on_event: Callable[[str, Any], None] | None = None,
 ) -> dict:
-    """跑通 grounded-write：plugin → 逐节取证据+撰写 → 装配 → 落 workspace。"""
+    """跑通 grounded-write：plugin + scope → 逐节取证据+撰写 → 装配 → 落 workspace。"""
     plug = load_plugin(plugin_dir)
     outline, style = plug["outline"], plug["style"]
-    region = outline.get("region", "四川省")
     lang = outline.get("language", "中文")
+    if scope is None:
+        scope = BriefScope(regions=[outline.get("region", "四川省")])
     ws = Path(workspace)
     (ws / "evidence").mkdir(parents=True, exist_ok=True)
 
@@ -111,10 +142,13 @@ def run_brief(
     registry: dict[str, dict] = {}
     all_items: list[JudgmentItem] = []
 
-    for sec in _leaves(outline):
+    leaves = _leaves(outline)
+    if scope.sections:  # 按顶层章节过滤（如只写"数量变化"+"结构变化"）
+        leaves = [s for s in leaves if str(s.get("id", "")).split(".")[0] in scope.sections]
+    for sec in leaves:
         sid, title = sec.get("id", "?"), sec.get("title", "")
         heading = f"## {sid} {title}"
-        evidence = _gather(sec, store, region)
+        evidence = _gather(sec, store, scope)
         for e in evidence:
             registry[e["id"]] = e
         if on_event:
@@ -124,7 +158,7 @@ def run_brief(
         if not evidence:
             gap = sec.get("data_gap", "本节暂无可用数据证据")
             drafted.append({"heading": heading, "text": f"（数据缺口：{gap}。本节待补数据后撰写。）"})
-            all_items.append(JudgmentItem.make("gap", sid, f"数据缺口：{gap}", "补数据源或人工撰写"))
+            all_items.append(JudgmentItem.make("gap", sid, gap, "补数据源或人工撰写"))
             continue
 
         section_dict = {
@@ -142,8 +176,9 @@ def run_brief(
             on_event("section_done", {"id": sid, "wc": stats.get("word_count"), "dangling": stats.get("dangling")})
 
     body, refs = assemble(drafted, registry)
-    title = outline.get("title", "简报")
-    manuscript = f"# {title}\n\n{body}\n\n{refs}\n"
+    doc_title = f"{'、'.join(scope.regions)}{outline.get('title', '简报')}"
+    sub = f"_（范围：{scope.label()}）_"
+    manuscript = f"# {doc_title}\n\n{sub}\n\n{body}\n\n{refs}\n"
     (ws / "manuscript.md").write_text(manuscript, encoding="utf-8")
     (ws / "evidence" / "manifest.json").write_text(
         json.dumps({k: {"title": v["title"], "source": v["source"]} for k, v in registry.items()},
@@ -155,7 +190,9 @@ def run_brief(
     (ws / "judgment_queue.md").write_text(queue, encoding="utf-8")
     return {
         "manuscript_path": str(ws / "manuscript.md"),
+        "scope": scope.label(),
         "sections": len(drafted),
         "evidence": len(registry),
         "judgment_items": len(all_items),
+        "gaps": [it.detail for it in all_items if it.type == "gap"],
     }
