@@ -22,6 +22,25 @@ _DERIVED_VIEW = "vw_region_time_indicator_derived"
 _PROVINCE = "四川省"
 
 
+def _summarize(s: "MetricSeries") -> str:
+    """确定性派生摘要：期初/期末/累计变化/变化率/年均——放进证据，免模型自算（防算术错）。"""
+    if len(s.points) < 2:
+        return ""
+    (y0, v0), (yn, vn) = s.points[0], s.points[-1]
+    delta = vn - v0
+    span = yn - y0
+    word = "增加" if delta > 0 else ("减少" if delta < 0 else "持平")
+    parts = [
+        f"期初{y0}年{v0:.2f}{s.unit}、期末{yn}年{vn:.2f}{s.unit}",
+        f"累计{word}{abs(delta):.2f}{s.unit}",
+    ]
+    if v0:
+        parts.append(f"变化率{delta / v0 * 100:+.2f}%")
+    if span:
+        parts.append(f"年均{delta / span:+.2f}{s.unit}")
+    return "派生量（确定性计算，可直接引用）：" + "、".join(parts) + "。"
+
+
 @dataclass
 class MetricSeries:
     """一个 (指标 × 地区) 的历年时序。"""
@@ -151,7 +170,7 @@ class MetricStore:
         # 证据 id 须为 [0-9A-Za-z_]（与 compose 的 [id] 引用正则一致）。省级用 code，其它地区附数字后缀。
         rsuffix = "" if region == _PROVINCE else f"_{abs(hash(region)) % 10000}"
         nid = f"{code}{rsuffix}"
-        text = f"{region}{s.name}（{s.unit}）历年数据：{body}。来源：耕地时空演变数据库指标 {code}。"
+        text = f"{region}{s.name}（{s.unit}）历年数据：{body}。{_summarize(s)}来源：耕地时空演变数据库指标 {code}。"
         return {
             "id": nid,
             "title": f"{region}{s.name}历年",
