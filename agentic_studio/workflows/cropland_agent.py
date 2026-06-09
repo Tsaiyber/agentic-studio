@@ -1,12 +1,12 @@
 """对话 agent —— 把「意图 → 拉起 skill → 按 scope 执行 grounded-brief」接起来（langgraph）。
 
-形态（docs/engineering.md §1-7 的对话外壳，langgraph 版）：
-- **policy = SKILL.md**：plugin 的 SKILL.md 作为系统提示挂载，教 agent 怎么理解简报请求、
-  把自然语言解析成 scope、诚实处理数据缺口。
-- **工具**：`data_availability()`（有哪些地区/层级/年份的数据，供诚实提示）+
-  `generate_brief(...)`（按 scope 拉起 grounded-write 引擎执行）。
-- **引擎**：工具内部调 `grounded_brief.run_brief`（research-free，DB 证据），数据经 MetricStore
-  安全中介层（agent 不写 SQL）。
+**领域无关**：全部 policy（怎么理解请求、意图→scope、诚实处理缺口、约束）来自 plugin 的
+**SKILL.md**（其「对话执行：意图→scope」节）——本文件**不硬编码任何领域知识**，换 plugin
+（不同 SKILL.md）即换领域。这是「能力(代码) vs plugin(policy/skill)」分离的落点。
+
+- **policy = SKILL.md**：作为系统提示整体挂载。
+- **工具**：`data_availability()`（有哪些地区/层级/年份数据）+ `generate_brief(scope)`（按 scope 拉起引擎）。
+- **引擎**：工具内部调 `grounded_brief.run_brief`（DB 证据，经 MetricStore 安全中介，agent 不写 SQL）。
 
 会话记忆用 langgraph MemorySaver（thread 持久；跨进程持久留待 SqliteSaver，M4）。
 """
@@ -22,26 +22,8 @@ from langgraph.prebuilt import create_react_agent
 
 from agentic_studio.infra.data import MetricStore
 from agentic_studio.infra.llm import get_chat_model
+from agentic_studio.infra.research.verify import Verifier
 from agentic_studio.workflows.grounded_brief import BriefScope, run_brief
-
-_AGENT_GUIDE = """
-
-# 你的职责（对话 → 执行）
-你是耕地时空演变简报助手。用户在对话中提出简报需求时：
-1. **解析意图 → scope**：从用户话里抽出 **地区（可多个，支持对比）/ 年份区间 / 是否按市州下钻 / 关心哪些章节**。
-   章节编号：1 数量变化、2 人均、3 结构流向、4 空间格局、5 生态格局、6 原因分析。
-   用户没说的用合理默认（地区缺省=四川省；年份缺省=全部；章节缺省=全部）。
-2. **数据存在性优先**：若不确定某地区/层级有没有数据，先调 `data_availability`。
-   **数据只到「市（州）」级，没有区县数据**；用户要区县时**如实告知"区县无数据，仅能到市级"**，
-   不要假装能做、不要编造数字。
-3. **执行**：调 `generate_brief` 按解析出的 scope 生成简报。
-4. **如实汇报**：回报生成范围、产出路径、以及**数据缺口/判断队列**（如人均缺人口数据）。诚实第一。
-不要自己编造任何数字——所有数字来自工具产出（DB 证据）。
-
-# 约束
-- 一次请求只对**真正需要生成的范围**调一次 `generate_brief`；**不要重复生成已生成过的简报**。
-- 用户问到无数据的地区（如区县）时，**只如实告知 + 给可行替代**（如改用其所属市），**不要**再去重跑别的简报。
-"""
 
 
 def build_brief_agent(
@@ -54,6 +36,7 @@ def build_brief_agent(
 ) -> Any:
     """装配对话 agent：SKILL.md(policy) + data_availability/generate_brief 工具。"""
     skill = (Path(plugin_dir) / "SKILL.md").read_text(encoding="utf-8")
+    verifier = Verifier(model_spec)  # in-loop 保真：核对正文数字真被 DB 证据支持（防编造）
 
     @tool
     def data_availability() -> str:
@@ -91,18 +74,22 @@ def build_brief_agent(
                     f"数据仅到市（州）级；可调 data_availability 查看可用地区。")
         years = (year_from, year_to) if year_from and year_to else None
         scope = BriefScope(regions=regions, years=years, breakdown=breakdown, sections=sections or [])
-        res = run_brief(plugin_dir, store, model_spec, workspace, scope=scope)
+        res = run_brief(plugin_dir, store, model_spec, workspace, scope=scope, verifier=verifier)
         gaps = "；".join(res["gaps"]) if res["gaps"] else "无"
+        body = Path(res["manuscript_path"]).read_text(encoding="utf-8")
         return (
-            f"已生成简报。范围：{res['scope']}；章节 {res['sections']} 节，"
-            f"DB 证据 {res['evidence']} 条，判断队列 {res['judgment_items']} 项。\n"
-            f"数据缺口：{gaps}\n产出：{res['manuscript_path']}"
+            f"已生成简报。范围：{res['scope']}；{res['sections']} 节，DB 证据 {res['evidence']} 条，"
+            f"判断队列 {res['judgment_items']} 项；数据缺口：{gaps}\n"
+            f"产出：{res['manuscript_path']}\n\n"
+            "【以下是简报正文。向用户汇报时只能引用此正文中的内容与数字，"
+            "严禁改写、四舍五入或编造任何数字；如需概述也必须忠于下文】\n"
+            f"{body}"
         )
 
     model = get_chat_model(model_spec, temperature=0)
     return create_react_agent(
         model,
         [data_availability, generate_brief],
-        prompt=skill + _AGENT_GUIDE,
+        prompt=skill,  # 全部 policy 来自 plugin 的 SKILL.md（含「对话执行：意图→scope」节）
         checkpointer=checkpointer or MemorySaver(),
     )

@@ -161,8 +161,13 @@ def run_brief(
             all_items.append(JudgmentItem.make("gap", sid, gap, "补数据源或人工撰写"))
             continue
 
+        scope_note = (
+            f"【范围限定】本节只写 {'、'.join(scope.regions)}（{scope.label()}）。"
+            "严格只用下列证据中**该地区**的数字，不要写其它地区、不要写'全省'除非证据就是全省、"
+            "更不得编造证据里没有的数字（如省级总量）。证据里地区名是什么就写什么。"
+        )
         section_dict = {
-            "id": sid, "title": title, "content": "",
+            "id": sid, "title": title, "content": scope_note,
             "key_question": sec.get("key_question", ""),
             "word_count": sec.get("target_words") or 0,
         }

@@ -17,7 +17,7 @@ sections:
     children:
       - id: "1.1"
         title: 耕地总体变化
-        key_question: 全省耕地总面积自“三调”以来历年如何增减变化？
+        key_question: 该地区耕地总面积自“三调”以来历年如何增减变化？
         target_words: 220
         evidence:
           - {kind: series, code: FARMLAND_AREA}
@@ -43,7 +43,7 @@ sections:
     children:
       - id: "2.1"
         title: 人均耕地总体变化
-        key_question: 全省人均耕地（耕地面积/常住人口）历年如何变化？
+        key_question: 该地区人均耕地（耕地面积/常住人口）历年如何变化？
         target_words: 180
         data_gap: 需常住人口数据（库内暂无人口指标）；人均耕地=耕地面积÷常住人口
         evidence: []
@@ -70,7 +70,7 @@ sections:
     children:
       - id: "4.1"
         title: 耕地破碎度变化
-        key_question: 全省耕地破碎度历年如何变化？
+        key_question: 该地区耕地破碎度历年如何变化？
         target_words: 160
         evidence:
           - {kind: series, code: FARMLAND_FRAGMENTATION}
