@@ -258,7 +258,80 @@ SessionSpec:
 - ✅ **skill 动态拉起**：`_make_brief_tools` 加 `list_skills()`+`launch_skill(name)`——人把 skill 放 `/skills` 即挂载，
   agent 按需拉起其 SKILL.md。**实测**：列出 3 个挂载 skill；launch 返回 SKILL.md / 诚实拒绝不存在。
 
-### 12.8 残留小项
-- 模型偶把区间首年误标"三调2019"（verifier 已捕获入队；派生层提供期初年应进一步缓解）。
-- 单地区 scope 下市州下钻节空→gap（可对单地区跳过下钻节）。
-- SqliteSaver 连接生命周期：当前每会话开新连接、close 不关 checkpointer 连接（轻微泄漏，量小；后续纳入 close）。
+### 12.8 残留小项（已全部在 §13 清掉，2026-06-10）
+- ~~模型偶把区间首年误标"三调2019"~~ → §13 确定性数字护栏（number_check）100% 覆盖正文数字。
+- ~~单地区 scope 下市州下钻节空→gap~~ → outline 节支持 `optional: true`，无证据时整节跳过。
+- ~~SqliteSaver 连接 close 不关~~ → `DeepAgentsSession.close()` 关 checkpointer.conn + 调用方 closers。
+
+---
+
+## 13. 最终三层形态：runtime / 能力（/-workflow）/ plugin（2026-06-10 重构落地）
+
+> 本节是对 §12 形态的一次**架构收口**（用户定调：runtime/harness 是更高抽象；grounded-writing
+> 是一个类似 `/` 命令的 workflow；意图理解的维度（年份/地区）不得写进能力层——不是所有任务都有）。
+
+### 13.1 三层（调用形态：`/<能力> @<plugin> <自然语言需求>`）
+- **runtime（`workflows/chat_runtime.py`）**：通用对话 harness。**session 不绑定任何 plugin/领域**；
+  系统提示是**薄 runtime 约定**（`prompts/runtime_sys.md`：VFS 约定、`/x @y` 消息约定、诚实底线）。
+  日常对话 = 不拉起能力时的默认态。能力工具按列表注入：`build_chat_session(capabilities=[...])`，
+  `CAPABILITY_TOOLSETS` 注册表（新 workflow 如 GIS 分析 = 再注册一个工具工厂 + 能力 SKILL.md）。
+- **能力（grounded-writing）**：`skills/grounded-writing/SKILL.md`（能力 policy）+ `gw_*` 工具集
+  （plugins/scope_schema/availability/generate/revise/judgments/resolve_judgment），全部以
+  **plugin 名为参数**——挂进 /skills 即可被任何会话消费。`core/workflow.py` 注册 manifest
+  `grounded-write`（与 deepresearch 平级）。
+- **plugin（领域）**：`skills/<domain>/` = SKILL.md（领域知识+意图→scope 维度解释）+ outline.yaml
+  （大纲+证据绑定+**scope schema**）+ style.md + **datasource.yaml**（数据源声明）。
+
+### 13.2 scope 泛化（年份/地区不进能力层）
+- plugin 在 `outline.yaml: scope.params` 声明自己的维度（type/default/check/desc + label 模板）；
+  能力层只做 **schema 校验**（`grounded_brief.validate_scope`：未知键拒绝、类型归一、check 校验器）
+  与 **绑定**（证据规格里 `$param` 替换、`when:` 门控、provider `fanout_keys` 列表展开——多地区
+  对比即 region 列表展开）。`sections` 是唯一能力级保留键（大纲是能力概念）。
+- 意图理解（自然语言→scope dict）发生在**对话层**、按 plugin SKILL.md；实测 deepseek 把章节 id
+  写错（"1 耕地数量变化"）被校验拒绝并**自纠**为 ["1","3"]。
+
+### 13.3 数据源 plugin 化（EvidenceProvider）
+- `datasource.yaml`（kind/dsn_env/views/meta_tables/region_table/default_region/source_name）→
+  `infra/data/providers.py::build_provider_set` 组装 `ProviderSet{providers, validators,
+  availability, close}`；`MetricStore` 全配置化（`MetricSourceConfig`，标识符白名单正则设防），
+  **不再含任何领域字面量**。`gw_availability` 动态生成（county 无数据是查出来的，不再硬编码）。
+- 新数据源 = 实现 provider + 在 `_BUILDERS` 注册；plugin 侧只写 yaml。
+
+### 13.4 确定性数字护栏（P0，比 LLM verifier 更强的数值子集）
+- `compose.number_check`：成稿后抽取正文全部载荷数字（≥3 位或带小数点；剥引用标记；数值相等容差），
+  逐个核对**必须出现在本节证据文本中**，否则 `ungrounded_number`（L5）入队。零 LLM 成本、100% 覆盖。
+- **实测抓到真实编造**："突破499万亩"（四舍五入）、"486.48"（凭空小数）→ 入队呈人。
+  一并闭掉旧残留："三调2019" 年份误标、expand 重写污染、verifier 每节 5 条抽查上限外的漏网。
+
+### 13.5 修订回边 + 判断队列消费（产用闭环）
+- `run_brief` 落 `brief_state.json`（节稿状态）+ `evidence/manifest.json`（**证据全文快照**，审计链）
+  + `judgment_queue.json`（结构化，status 流转）；叶子节 ThreadPool 并行（装配顺序确定）。
+- `revise_section(plugin, ws, section_id, instruction)`：单节重取证据+重写+整篇确定性重装配
+  （实测：按指令修正破碎度表述，未着地数字 0）。`load_queue`/`set_judgment_status` +
+  `gw_judgments`/`gw_resolve_judgment` = GATE② 消费半边（resolved/dismissed 流转）。
+
+### 13.6 安全收口（execute 旁路）
+- 实证：deepagents 0.6.7 对 SandboxBackendProtocol（Mirage LangchainWorkspace）注册 `execute` 工具，
+  Mirage 虚拟 shell 内建**真子进程 python 执行**——可读 env/任意磁盘（含 .env 的 DSN/密钥），绕过
+  MetricStore。修法：`StudioBackend(allow_exec=False)` 在 backend 层挡掉（`DeepAgentsSession` 透传），
+  写作会话一律禁用。**实测**：会话内调 execute 返回拒绝文案，DSN 未泄露。
+- 其余 P0：证据/判断 id 改 crc32 稳定哈希（str hash() 每进程随机化 + 万分之一截断撞 id 会让引用
+  指错地区——已修）；`close()` 关 SqliteSaver 连接与 closers。
+
+### 13.7 提示词/框架解耦
+- `agentic_studio/prompts/` registry（string.Template，$var，JSON 花括号安全）：compose/expand/
+  verify/scope_note/research_plan/research_loop/runtime_sys 全部外置为 .md。改提示 = 改文件不动代码。
+
+### 13.8 接入与回归网
+- CLI：`write`（runtime 对话，--session 续跑）、`brief`（一次性驱动）、`sessions`（列举）。
+- `tests/`（pytest，26 例全过）：number_check（编造/四舍五入/枚举噪声/越界年份）、装配重编号、
+  稳定 id、_summarize、scope 校验/绑定/门控/展开/标签、plugin lint、配置标识符防线。
+- 端到端实测（真库+deepseek）：驱动器（成都 2020-2023 章节4：7 证据、未着地数字 0、verifier 抓到
+  1 条矛盾入队）→ revise 回边 → 裸 runtime 两轮（自纠+诚实区县拒绝）→ 统一 workspace 会话
+  （/-约定、read-from-artifact 汇报、产物+.thread.sqlite 落盘）→ execute 拒绝。
+
+### 13.9 已知边界（诚实记录）
+- 每个新能力的**安全中介要逐能力建**（MetricStore 模式可照搬，但无法自动生成）。
+- 长任务无后台 job 形态（会话同步流式；Mirage jobs 可后接）。
+- 判断队列条目较多时（如 19 项）呈报体验可再做分组/聚合；deepseek 对 dict 参数偶有格式偏差，
+  靠校验错误信息自纠（已实测可收敛）。

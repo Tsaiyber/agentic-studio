@@ -1,51 +1,51 @@
-"""grounded-brief —— 按「领域 plugin」做有据简报写作（grounded-write 能力的一个驱动器）。
+"""grounded-brief —— grounded-write 能力的大纲驱动器（领域无关）。
 
-通用：消费一个 plugin（skill-set 目录：outline.yaml + style.md），数据经安全中介 MetricStore
-取得（具名只读查询 → 带出处证据），逐节 grounded 撰写，装配为带数据来源的简报。
+消费一个 **plugin**（skill-set 目录）：
+- `outline.yaml`：大纲 + 每节证据规格 + **scope schema**（本任务有哪些范围维度，能力层不预设）
+- `style.md`：文风；`datasource.yaml`：数据源声明（经 EvidenceProvider 取证据）
 
-领域无关：耕地时空演变只是 outline.yaml/style.md 的内容；换 plugin 即换领域。
-agent 不写 SQL——取数全在 MetricStore 白名单查询内（见 infra/data/metric_store.py）。
+能力层职责（全部领域无关）：
+1. 校验 scope dict ←→ plugin 声明的 schema（类型/默认/校验器；`sections` 是能力级保留键）
+2. 把 scope 绑进证据规格（`$param` 替换、`when:` 门控、provider fanout_keys 列表展开）
+3. 逐叶子节取证据 → grounded 撰写（节级并行）→ 确定性装配（[N] + 来源）
+4. 产物落 workspace：manuscript.md / evidence/manifest.json（证据全文快照，审计链）/
+   judgment_queue.{json,md} / brief_state.json（节稿状态，供 revise 单节回边）
+
+意图理解（自然语言 → scope dict）**不在本层**：那是对话层按 plugin SKILL.md 做的事。
 """
 
 from __future__ import annotations
 
 import json
 import re
+import threading
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from string import Template
 from typing import Any
 
 import yaml
 
+from agentic_studio import prompts
 from agentic_studio.core.judgment import JudgmentItem
-from agentic_studio.infra.data import MetricStore
+from agentic_studio.infra.data import ProviderSet, build_provider_set
 from agentic_studio.infra.writing import write_section
+from agentic_studio.infra.writing.assemble import assemble
 
-_CITE = re.compile(r"\[([0-9A-Za-z_]+)\]")
-
-
-@dataclass
-class BriefScope:
-    """简报范围（对话意图解析的落点）：地区（可多，支持对比）、年份区间、是否下钻分区。"""
-
-    regions: list[str] = field(default_factory=lambda: ["四川省"])
-    years: tuple[int, int] | None = None      # None = 全部年份
-    breakdown: bool = True                     # 是否做省→市州下钻（by_region 节）
-    sections: list[str] = field(default_factory=list)  # 顶层章节 id（如 ["1","3"]）；空=全部
-
-    def label(self) -> str:
-        yr = f"{self.years[0]}—{self.years[1]}年" if self.years else "历年"
-        sec = f"，章节 {'/'.join(self.sections)}" if self.sections else ""
-        return f"{'、'.join(self.regions)}（{yr}{sec}）"
+_REF = re.compile(r"^\$([A-Za-z_][A-Za-z0-9_]*)$")
+STATE_FILE = "brief_state.json"
 
 
-def load_plugin(plugin_dir: str) -> dict:
-    """读 plugin（skill-set）：outline.yaml + style.md。"""
+# ───────────────────────── plugin 加载 ─────────────────────────
+
+
+def load_plugin(plugin_dir: str | Path) -> dict:
+    """读 plugin：outline.yaml（含 scope schema）+ style.md。"""
     p = Path(plugin_dir)
     outline = yaml.safe_load((p / "outline.yaml").read_text(encoding="utf-8"))
     style = (p / "style.md").read_text(encoding="utf-8") if (p / "style.md").exists() else ""
-    return {"outline": outline, "style": style}
+    return {"outline": outline, "style": style, "dir": str(p)}
 
 
 def _leaves(outline: dict) -> list[dict]:
@@ -65,139 +65,465 @@ def _leaves(outline: dict) -> list[dict]:
     return out
 
 
-def _clamp_year(y: int, scope: BriefScope) -> int:
-    if scope.years:
-        return max(scope.years[0], min(scope.years[1], y))
-    return y
+# ───────────────────────── scope：schema 校验 + 标签 ─────────────────────────
 
 
-def _gather(section: dict, store: MetricStore, scope: BriefScope) -> list[dict]:
-    """按节的 evidence 规格 + scope（地区/年份/下钻）调 MetricStore 取证据。
+def _norm_value(name: str, p: dict, val: Any) -> Any:
+    t = p.get("type", "str")
+    if val is None:
+        return None
+    if t == "bool":
+        return bool(val)
+    if t == "int":
+        return int(val)
+    if t == "str":
+        return str(val)
+    if t == "list_str":
+        if isinstance(val, str):
+            val = [val]
+        return [str(x) for x in val]
+    if t == "year_range":
+        if isinstance(val, (list, tuple)) and len(val) == 2:
+            lo, hi = int(val[0] or 0), int(val[1] or 0)
+            if lo and hi:
+                return (min(lo, hi), max(lo, hi))
+            return None
+        raise ValueError(f"scope.{name} 须为 [起, 止] 两个年份")
+    raise ValueError(f"plugin scope schema 用了未知类型：{t}（参数 {name}）")
 
-    - series：对 scope.regions 每个地区各取一条（多地区即天然支持对比）。
-    - by_region：仅当 breakdown 开；对 scope 中的省级地区做下钻（市级有数据，区县无 → 自然为空）。
+
+def validate_scope(
+    plugin: dict, scope: dict | None, validators: dict[str, Callable[[Any], str | None]]
+) -> dict:
+    """scope dict ←→ plugin 声明的 schema：未知键拒绝、类型归一、默认值、check 校验。
+
+    `sections` 是能力级保留键（大纲是能力概念）：顶层章节 id 过滤，校验存在性。
     """
+    schema = (plugin["outline"].get("scope") or {}).get("params") or {}
+    scope = dict(scope or {})
+    sections = scope.pop("sections", None) or []
+
+    unknown = sorted(set(scope) - set(schema))
+    if unknown:
+        raise ValueError(
+            f"未知 scope 参数：{', '.join(unknown)}。"
+            f"本 plugin 支持：{', '.join(schema) or '（无）'}（另有能力级保留键 sections）"
+        )
+    out: dict[str, Any] = {}
+    for name, p in schema.items():
+        val = _norm_value(name, p, scope.get(name, p.get("default")))
+        chk = p.get("check")
+        if val is not None and chk:
+            checker = validators.get(chk)
+            if checker is None:
+                raise ValueError(f"plugin 声明了校验器 {chk}，但数据源未提供（datasource 缺失？）")
+            for v in val if isinstance(val, list) else [val]:
+                err = checker(v)
+                if err:
+                    raise ValueError(f"scope.{name}={v}：{err}")
+        out[name] = val
+
+    top_ids = {str(s.get("id", "")) for s in plugin["outline"].get("sections", [])}
+    bad = [s for s in map(str, sections) if s not in top_ids]
+    if bad:
+        raise ValueError(f"未知章节 id：{', '.join(bad)}。可选：{', '.join(sorted(top_ids))}")
+    out["sections"] = [str(s) for s in sections]
+    return out
+
+
+def _fmt(val: Any) -> str:
+    if val is None:
+        return "全部"
+    if isinstance(val, bool):
+        return "是" if val else "否"
+    if isinstance(val, (list,)):
+        return "、".join(map(str, val))
+    if isinstance(val, tuple) and len(val) == 2:
+        return f"{val[0]}—{val[1]}"
+    return str(val)
+
+
+def scope_label(plugin: dict, scope: dict) -> str:
+    """渲染 scope 的人读标签。模板由 plugin 给（outline.scope.label，$param）；缺省 k=v。"""
+    tpl = (plugin["outline"].get("scope") or {}).get("label", "")
+    vals = {k: _fmt(v) for k, v in scope.items() if k != "sections"}
+    label = Template(tpl).safe_substitute(**vals) if tpl else "，".join(
+        f"{k}={v}" for k, v in vals.items()
+    )
+    if scope.get("sections"):
+        label += f"，章节 {'/'.join(scope['sections'])}"
+    return label or "（无范围参数）"
+
+
+# ───────────────────────── 证据规格：绑定 / 门控 / 展开 ─────────────────────────
+
+
+def _bind_spec(spec: dict, scope: dict) -> dict | None:
+    """把 scope 值替换进规格（值为 "$param" 的键）；`when:` 为假 → 整条规格被关掉（None）。"""
+    out: dict[str, Any] = {}
+    for k, v in spec.items():
+        if isinstance(v, str):
+            m = _REF.match(v.strip())
+            if m:
+                name = m.group(1)
+                if name not in scope:
+                    raise ValueError(f"evidence 规格引用了未声明的 scope 参数 ${name}")
+                v = scope[name]
+        out[k] = v
+    if "when" in out and not out.pop("when"):
+        return None
+    return out
+
+
+def _expand(spec: dict, fanout_keys: tuple[str, ...]) -> list[dict]:
+    """fanout 键为列表 → 展开为多次取数（如多地区对比，一地区一证据）。"""
+    specs = [spec]
+    for key in fanout_keys:
+        nxt: list[dict] = []
+        for s in specs:
+            v = s.get(key)
+            if isinstance(v, list):
+                nxt += [{**s, key: x} for x in v]
+            else:
+                nxt.append(s)
+        specs = nxt
+    return specs
+
+
+def lint_plugin(plugin: dict, pset: ProviderSet) -> list[str]:
+    """载入时静态校验 plugin：kind 已注册、规格合法、$引用已声明。配置错误 fail-fast。"""
+    schema = (plugin["outline"].get("scope") or {}).get("params") or {}
+    problems: list[str] = []
+    for leaf in _leaves(plugin["outline"]):
+        sid = leaf.get("id", "?")
+        for spec in leaf.get("evidence") or []:
+            kind = spec.get("kind")
+            prov = pset.providers.get(kind)
+            if prov is None:
+                problems.append(f"节 {sid}：未注册的证据 kind {kind!r}（datasource 未提供）")
+                continue
+            err = prov.lint(spec)
+            if err:
+                problems.append(f"节 {sid}：{err}")
+            for v in spec.values():
+                if isinstance(v, str):
+                    m = _REF.match(v.strip())
+                    if m and m.group(1) not in schema:
+                        problems.append(f"节 {sid}：$引用了未声明的 scope 参数 {v}")
+    return problems
+
+
+def _gather(
+    section: dict, pset: ProviderSet, scope: dict, warns: list[str]
+) -> list[dict]:
+    """按节规格 + scope 取证据。白名单拒绝/无数据 → 记原因、诚实留空（不杜撰）。"""
     evs: list[dict] = []
-    for spec in section.get("evidence", []) or []:
-        kind, code = spec.get("kind"), spec.get("code")
-        try:
-            if kind == "series":
-                for r in scope.regions:
-                    e = store.as_evidence(code, spec.get("region", r), years=scope.years)
-                    if e:
-                        evs.append(e)
-            elif kind == "by_region" and scope.breakdown:
-                yr = _clamp_year(int(spec["year"]), scope)
-                for r in scope.regions:
-                    e = store.region_evidence(code, yr, parent=spec.get("parent", r))
-                    if e:
-                        evs.append(e)
-        except ValueError:
-            continue  # 白名单/无数据 → 当作无此证据（诚实留空，后续标缺口）
+    for raw in section.get("evidence") or []:
+        prov = pset.providers[raw.get("kind")]
+        bound = _bind_spec(raw, scope)
+        if bound is None:
+            continue  # scope 把该规格门控掉了
+        for s in _expand(bound, prov.fanout_keys):
+            try:
+                evs += prov.gather(s)
+            except ValueError as e:
+                warns.append(f"{section.get('id', '?')}：{e}")
     return evs
 
 
-def assemble(drafted: list[dict], registry: dict[str, dict]) -> tuple[str, str]:
-    """[证据id]→[N] 按首次出现重编号 + 数据来源脚注。"""
-    order: list[str] = []
-    for d in drafted:
-        for nid in _CITE.findall(d["text"]):
-            if nid not in order:
-                order.append(nid)
-    num = {nid: i + 1 for i, nid in enumerate(order)}
+# ───────────────────────── 产物落盘 ─────────────────────────
 
-    parts = []
-    for d in drafted:
-        text = _CITE.sub(lambda m: f"[{num[m.group(1)]}]" if m.group(1) in num else m.group(0), d["text"])
-        parts.append(f"{d['heading']}\n\n{text}\n")
-    body = "\n".join(parts)
 
-    refs = ["## 数据来源", ""]
-    for nid in order:
-        e = registry.get(nid, {})
-        refs.append(f"[{num[nid]}] {e.get('title', nid)}（{e.get('source', nid)}）")
-    return body, "\n".join(refs)
+def _write_queue(ws: Path, items: list[JudgmentItem], *, merge: bool = False) -> None:
+    """判断队列双格式：json（结构化，含 status，供 resolve 流转）+ md（人读视图）。"""
+    f = ws / "judgment_queue.json"
+    by_id: dict[str, dict] = {}
+    if merge and f.exists():
+        for d in json.loads(f.read_text(encoding="utf-8")).get("items", []):
+            by_id[d["id"]] = d
+    for it in items:
+        by_id[it.id] = it.model_dump()
+    rows = sorted(by_id.values(), key=lambda d: -d.get("leverage", 0))
+    f.write_text(json.dumps({"items": rows}, ensure_ascii=False, indent=2), encoding="utf-8")
+    md = ["# 判断队列", ""]
+    for d in rows:
+        mark = "" if d.get("status") == "open" else f"（{d.get('status')}）"
+        md.append(
+            f"- [{d['type']} L{d['leverage']}] ({d['ref']}) {d['detail']}"
+            f" → {d['suggested_action']}{mark}"
+        )
+    (ws / "judgment_queue.md").write_text("\n".join(md), encoding="utf-8")
+
+
+def _write_manifest(ws: Path, registry: dict[str, dict], *, merge: bool = False) -> None:
+    """证据**全文**快照（审计链：稿子当时依据什么写的，数据库以后变了也可复核）。"""
+    f = ws / "evidence" / "manifest.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    merged: dict[str, dict] = {}
+    if merge and f.exists():
+        merged = json.loads(f.read_text(encoding="utf-8"))
+    merged.update(registry)
+    f.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _assemble_and_write(
+    ws: Path, plugin: dict, label: str, sections: list[dict], registry: dict[str, dict]
+) -> str:
+    drafted = [
+        {"heading": s["heading"], "text": s["text"]} for s in sections if s["status"] != "skipped"
+    ]
+    body, refs = assemble(
+        drafted,
+        lambda nid: f"{registry.get(nid, {}).get('title', nid)}"
+        f"（{registry.get(nid, {}).get('source', nid)}）",
+        ref_heading="## 数据来源",
+    )
+    title = plugin["outline"].get("title", "简报")
+    manuscript = f"# {title}\n\n_（范围：{label}）_\n\n{body}\n\n{refs}\n"
+    (ws / "manuscript.md").write_text(manuscript, encoding="utf-8")
+    return str(ws / "manuscript.md")
+
+
+# ───────────────────────── 主驱动 ─────────────────────────
 
 
 def run_brief(
     plugin_dir: str,
-    store: MetricStore,
     model_spec: str,
     workspace: str,
     *,
-    scope: BriefScope | None = None,
+    scope: dict | None = None,
+    provider_set: ProviderSet | None = None,
     verifier: Any = None,
     on_event: Callable[[str, Any], None] | None = None,
+    parallel: int = 4,
 ) -> dict:
-    """跑通 grounded-write：plugin + scope → 逐节取证据+撰写 → 装配 → 落 workspace。"""
-    plug = load_plugin(plugin_dir)
-    outline, style = plug["outline"], plug["style"]
+    """plugin + scope dict → 逐节取证据+撰写（并行）→ 装配 → 落 workspace（含状态/快照）。"""
+    plugin = load_plugin(plugin_dir)
+    outline, style = plugin["outline"], plugin["style"]
     lang = outline.get("language", "中文")
-    if scope is None:
-        scope = BriefScope(regions=[outline.get("region", "四川省")])
+
+    own_pset = provider_set is None
+    pset = provider_set or build_provider_set(plugin_dir)
+    try:
+        problems = lint_plugin(plugin, pset)
+        if problems:
+            raise ValueError("plugin 配置问题（outline.yaml）：\n" + "\n".join(problems))
+        scope = validate_scope(plugin, scope, pset.validators)
+        label = scope_label(plugin, scope)
+
+        ws = Path(workspace)
+        (ws / "evidence").mkdir(parents=True, exist_ok=True)
+        lock = threading.Lock()
+
+        def emit(kind: str, a: dict) -> None:
+            if on_event:
+                with lock:
+                    on_event(kind, a)
+
+        leaves = _leaves(outline)
+        if scope["sections"]:
+            leaves = [
+                s for s in leaves if str(s.get("id", "")).split(".")[0] in scope["sections"]
+            ]
+
+        note = prompts.render("scope_note", label=label)
+
+        def work(sec: dict) -> dict:
+            sid, title = sec.get("id", "?"), sec.get("title", "")
+            heading = f"## {sid} {title}"
+            warns: list[str] = []
+            evidence = _gather(sec, pset, scope, warns)
+            emit("section", {"id": sid, "title": title, "evidence": len(evidence)})
+
+            if not evidence:
+                if sec.get("optional"):
+                    # 可选节（如分区下钻）在该 scope 下无意义/无数据 → 跳过而非标缺口
+                    return {"id": sid, "heading": heading, "text": "", "status": "skipped",
+                            "items": [], "evidence": [], "warns": warns}
+                gap = sec.get("data_gap") or "；".join(warns) or "本节暂无可用数据证据"
+                return {
+                    "id": sid, "heading": heading,
+                    "text": f"（数据缺口：{gap}。本节待补数据后撰写。）", "status": "gap",
+                    "items": [JudgmentItem.make("gap", sid, gap, "补数据源或人工撰写")],
+                    "evidence": [], "warns": warns,
+                }
+
+            section_dict = {
+                "id": sid, "title": title, "content": note,
+                "key_question": sec.get("key_question", ""),
+                "word_count": sec.get("target_words") or 0,
+            }
+            text, items, stats = write_section(
+                section_dict, evidence, model_spec, lang=lang, style=style, verifier=verifier,
+                on_event=lambda t, a, sid=sid: emit(
+                    f"W:{t}", {"id": sid, **(a if isinstance(a, dict) else {})}
+                ),
+            )
+            emit("section_done", {"id": sid, "wc": stats.get("word_count"),
+                                  "dangling": stats.get("dangling"),
+                                  "ungrounded": stats.get("ungrounded_numbers")})
+            return {"id": sid, "heading": heading, "text": text, "status": "ok",
+                    "items": items, "evidence": evidence, "warns": warns}
+
+        if parallel > 1 and len(leaves) > 1:
+            with ThreadPoolExecutor(max_workers=parallel) as pool:
+                results = list(pool.map(work, leaves))
+        else:
+            results = [work(s) for s in leaves]
+
+        registry: dict[str, dict] = {}
+        all_items: list[JudgmentItem] = []
+        for r in results:
+            for e in r["evidence"]:
+                registry[e["id"]] = e
+            all_items.extend(r["items"])
+
+        sections_state = [
+            {"id": r["id"], "heading": r["heading"], "text": r["text"], "status": r["status"]}
+            for r in results
+        ]
+        manuscript_path = _assemble_and_write(ws, plugin, label, sections_state, registry)
+        _write_manifest(ws, registry)
+        _write_queue(ws, all_items)
+        (ws / STATE_FILE).write_text(json.dumps({
+            "plugin_dir": str(Path(plugin_dir).resolve()),
+            "scope": {k: list(v) if isinstance(v, tuple) else v for k, v in scope.items()},
+            "label": label,
+            "sections": sections_state,
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        return {
+            "manuscript_path": manuscript_path,
+            "scope": label,
+            "scope_dict": scope,
+            "sections": sum(1 for r in results if r["status"] != "skipped"),
+            "skipped": [r["id"] for r in results if r["status"] == "skipped"],
+            "evidence": len(registry),
+            "judgment_items": len(all_items),
+            "gaps": [it.detail for it in all_items if it.type == "gap"],
+        }
+    finally:
+        if own_pset:
+            pset.close()
+
+
+# ───────────────────────── 修订回边（单节重做，整篇确定性重装配）─────────────────────────
+
+
+def revise_section(
+    plugin_dir: str,
+    workspace: str,
+    section_id: str,
+    instruction: str,
+    model_spec: str,
+    *,
+    provider_set: ProviderSet | None = None,
+    verifier: Any = None,
+) -> dict:
+    """按指令重写**一节**（重取证据 + grounded 重写 + 数字护栏），不重跑全篇。
+
+    依赖 run_brief 落盘的 brief_state.json；修订后整篇重装配（[N] 重编号保持一致）。
+    """
     ws = Path(workspace)
-    (ws / "evidence").mkdir(parents=True, exist_ok=True)
+    f = ws / STATE_FILE
+    if not f.exists():
+        raise ValueError("工作区没有 brief 状态（先 generate，再 revise）")
+    state = json.loads(f.read_text(encoding="utf-8"))
+    plugin = load_plugin(plugin_dir)
+    scope = {
+        k: tuple(v) if isinstance(v, list) and k != "sections" and len(v) == 2
+        and all(isinstance(x, int) for x in v) else v
+        for k, v in state["scope"].items()
+    }
+    label = state["label"]
 
-    drafted: list[dict] = []
-    registry: dict[str, dict] = {}
-    all_items: list[JudgmentItem] = []
+    leaf = next(
+        (s for s in _leaves(plugin["outline"]) if str(s.get("id")) == str(section_id)), None
+    )
+    if leaf is None:
+        raise ValueError(f"大纲中无此叶子节：{section_id}")
+    target = next((s for s in state["sections"] if s["id"] == str(section_id)), None)
+    if target is None:
+        raise ValueError(f"当前稿件不含节 {section_id}（不在生成时的 scope 内）")
 
-    leaves = _leaves(outline)
-    if scope.sections:  # 按顶层章节过滤（如只写"数量变化"+"结构变化"）
-        leaves = [s for s in leaves if str(s.get("id", "")).split(".")[0] in scope.sections]
-    for sec in leaves:
-        sid, title = sec.get("id", "?"), sec.get("title", "")
-        heading = f"## {sid} {title}"
-        evidence = _gather(sec, store, scope)
-        for e in evidence:
-            registry[e["id"]] = e
-        if on_event:
-            on_event("section", {"id": sid, "title": title, "evidence": len(evidence)})
-
-        # 数据缺口：无证据且声明了 data_gap → 不调 LLM，落标注 + 判断项（不杜撰）
+    own_pset = provider_set is None
+    pset = provider_set or build_provider_set(plugin_dir)
+    try:
+        warns: list[str] = []
+        evidence = _gather(leaf, pset, scope, warns)
         if not evidence:
-            gap = sec.get("data_gap", "本节暂无可用数据证据")
-            drafted.append({"heading": heading, "text": f"（数据缺口：{gap}。本节待补数据后撰写。）"})
-            all_items.append(JudgmentItem.make("gap", sid, gap, "补数据源或人工撰写"))
-            continue
+            why = "；".join(warns) or "数据缺口"
+            return {"ok": False, "message": f"该节在当前 scope 下无证据（{why}），无法重写"}
 
-        scope_note = (
-            f"【范围限定】本节只写 {'、'.join(scope.regions)}（{scope.label()}）。"
-            "严格只用下列证据中**该地区**的数字，不要写其它地区、不要写'全省'除非证据就是全省、"
-            "更不得编造证据里没有的数字（如省级总量）。证据里地区名是什么就写什么。"
-        )
+        note = prompts.render("scope_note", label=label)
         section_dict = {
-            "id": sid, "title": title, "content": scope_note,
-            "key_question": sec.get("key_question", ""),
-            "word_count": sec.get("target_words") or 0,
+            "id": leaf.get("id"), "title": leaf.get("title", ""),
+            "content": f"{note}\n【修订指令（须满足）】{instruction}",
+            "key_question": leaf.get("key_question", ""),
+            "word_count": leaf.get("target_words") or 0,
         }
         text, items, stats = write_section(
-            section_dict, evidence, model_spec, lang=lang, style=style, verifier=verifier,
-            on_event=lambda t, a, sid=sid: on_event and on_event(f"W:{t}", {"id": sid, **(a if isinstance(a, dict) else {})}),
+            section_dict, evidence, model_spec,
+            lang=plugin["outline"].get("language", "中文"),
+            style=plugin["style"], verifier=verifier,
         )
-        drafted.append({"heading": heading, "text": text})
-        all_items.extend(items)
-        if on_event:
-            on_event("section_done", {"id": sid, "wc": stats.get("word_count"), "dangling": stats.get("dangling")})
+        target["text"], target["status"] = text, "ok"
 
-    body, refs = assemble(drafted, registry)
-    doc_title = f"{'、'.join(scope.regions)}{outline.get('title', '简报')}"
-    sub = f"_（范围：{scope.label()}）_"
-    manuscript = f"# {doc_title}\n\n{sub}\n\n{body}\n\n{refs}\n"
-    (ws / "manuscript.md").write_text(manuscript, encoding="utf-8")
-    (ws / "evidence" / "manifest.json").write_text(
-        json.dumps({k: {"title": v["title"], "source": v["source"]} for k, v in registry.items()},
-                   ensure_ascii=False, indent=2), encoding="utf-8")
-    queue = "# 判断队列\n\n" + "\n".join(
-        f"- [{it.type} L{it.leverage}] ({it.ref}) {it.detail} → {it.suggested_action}"
-        for it in sorted(all_items, key=lambda x: -x.leverage)
-    )
-    (ws / "judgment_queue.md").write_text(queue, encoding="utf-8")
-    return {
-        "manuscript_path": str(ws / "manuscript.md"),
-        "scope": scope.label(),
-        "sections": len(drafted),
-        "evidence": len(registry),
-        "judgment_items": len(all_items),
-        "gaps": [it.detail for it in all_items if it.type == "gap"],
-    }
+        registry = {e["id"]: e for e in evidence}
+        manuscript_path = _assemble_and_write(
+            ws, plugin, label, state["sections"], _merged_registry(ws, registry)
+        )
+        _write_manifest(ws, registry, merge=True)
+        _write_queue(ws, items, merge=True)
+        f.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+        return {"ok": True, "manuscript_path": manuscript_path, "section": str(section_id),
+                "word_count": stats.get("word_count"),
+                "ungrounded_numbers": stats.get("ungrounded_numbers"),
+                "judgment_items": len(items), "text": text}
+    finally:
+        if own_pset:
+            pset.close()
+
+
+def _merged_registry(ws: Path, new: dict[str, dict]) -> dict[str, dict]:
+    f = ws / "evidence" / "manifest.json"
+    out: dict[str, dict] = {}
+    if f.exists():
+        out = json.loads(f.read_text(encoding="utf-8"))
+    out.update(new)
+    return out
+
+
+# ───────────────────────── 判断队列：消费半边（呈人→处置）─────────────────────────
+
+
+def load_queue(workspace: str, *, only_open: bool = True) -> list[dict]:
+    """读判断队列（按杠杆降序）。only_open=True 只看待裁决项。"""
+    f = Path(workspace) / "judgment_queue.json"
+    if not f.exists():
+        return []
+    rows = json.loads(f.read_text(encoding="utf-8")).get("items", [])
+    if only_open:
+        rows = [d for d in rows if d.get("status") == "open"]
+    return rows
+
+
+def set_judgment_status(workspace: str, item_id: str, status: str, note: str = "") -> dict:
+    """处置一条判断项（resolved / dismissed），并重写 md 视图。"""
+    if status not in ("resolved", "dismissed", "open"):
+        raise ValueError("status 须为 resolved / dismissed / open")
+    ws = Path(workspace)
+    f = ws / "judgment_queue.json"
+    if not f.exists():
+        raise ValueError("工作区没有判断队列")
+    data = json.loads(f.read_text(encoding="utf-8"))
+    hit = next((d for d in data.get("items", []) if d.get("id") == item_id), None)
+    if hit is None:
+        raise ValueError(f"无此判断项：{item_id}")
+    hit["status"] = status
+    if note:
+        hit.setdefault("meta", {})["resolution_note"] = note
+    f.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    _write_queue(ws, [JudgmentItem(**d) for d in data["items"]])
+    return hit

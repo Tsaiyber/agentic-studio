@@ -16,6 +16,7 @@ from agentic_studio.infra.research.loop import run_research_scope
 from agentic_studio.infra.research.search import CorpusSearcher
 from agentic_studio.infra.research.verify import Verifier
 from agentic_studio.infra.writing import write_section
+from agentic_studio.infra.writing.assemble import assemble as _assemble
 
 _CITE = re.compile(r"\[([0-9A-Za-z_]+)\]")
 
@@ -68,24 +69,17 @@ def _references(node_ids: list[str], corpus: Any) -> dict[str, str]:
 
 
 def assemble(drafted: list[dict], corpus: Any) -> tuple[str, str]:
-    """drafted=[{section, text}] → (正文带[N], 参考文献md)。[N] 按全文首次出现序编号。"""
-    order: list[str] = []
-    for d in drafted:
-        for nid in _CITE.findall(d["text"]):
-            if nid not in order:
-                order.append(nid)
-    num = {nid: i + 1 for i, nid in enumerate(order)}
-
-    body_parts = []
-    for d in drafted:
-        sec = d["section"]
-        text = _CITE.sub(lambda m: f"[{num[m.group(1)]}]" if m.group(1) in num else m.group(0), d["text"])
-        body_parts.append(f"## {sec.get('id','')} {sec.get('title','')}\n\n{text}\n")
-    body = "\n".join(body_parts)
-
-    refs = _references(order, corpus)
-    ref_md = "## 参考文献\n\n" + "\n".join(f"[{num[nid]}] {refs[nid]}" for nid in order)
-    return body, ref_md
+    """drafted=[{section, text}] → (正文带[N], 参考文献md)。重编号在 writing.assemble（共享）。"""
+    items = [
+        {
+            "heading": f"## {d['section'].get('id', '')} {d['section'].get('title', '')}",
+            "text": d["text"],
+        }
+        for d in drafted
+    ]
+    cited = {nid for d in drafted for nid in _CITE.findall(d["text"])}
+    refs = _references(sorted(cited), corpus)
+    return _assemble(items, lambda nid: refs.get(nid, nid))
 
 
 def generate_v0(

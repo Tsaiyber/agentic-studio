@@ -17,18 +17,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from agentic_studio import prompts
 from agentic_studio.infra.llm import get_chat_model
 from agentic_studio.infra.research.loop import run_research_scope
 from agentic_studio.infra.research.state import _IMP_RANK
-
-_PLAN_SYS = (
-    "你在规划研究任务的子范围分解。下面给出**语料中与【范围】相关、且经多样化采样的代表文献"
-    "标题**（覆盖该范围的不同侧面，非仅最热门几篇）。据此把范围拆成至多 {k} 个子范围，要求：\n"
-    "① **发散**：刻意覆盖**不同侧面**（含较少见 / 边缘但语料确有的角度），**不要都挤在最热门"
-    "的几篇上**；\n② **互斥互补（MECE）**：子范围之间尽量不重叠；\n③ 只拆语料里确有支撑的方向，"
-    "不要拆出标题里看不到的；\n若语料对该范围只够一个具体角度、无需再拆，返回空数组。"
-    "只输出 JSON 数组：[\"子范围1\",...] 或 []"
-)
 
 _BUMP = {"low": "fair", "fair": "high", "high": "very_high", "very_high": "very_high"}
 
@@ -46,7 +38,7 @@ def _decompose(scope: str, planner: Any, k: int, searcher: Any) -> list[str]:
             pass
     user = f"【范围】{scope}\n\n【语料代表文献（拆解须以此为据）】\n{survey or '（粗扫无结果）'}"
     try:
-        resp = planner.invoke([("system", _PLAN_SYS.format(k=k)), ("human", user)])
+        resp = planner.invoke([("system", prompts.render("research_plan_sys", k=k)), ("human", user)])
         t = getattr(resp, "content", "")
         i, j = t.find("["), t.rfind("]")
         arr = json.loads(t[i : j + 1]) if i >= 0 and j > i else []

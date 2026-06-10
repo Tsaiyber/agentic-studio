@@ -8,6 +8,7 @@ dependencies = [
     "langgraph-checkpoint-sqlite>=3.1.0",
     "pydantic>=2.7",
     "python-dotenv>=1.0",
+    "pyyaml>=6",
     "rich>=13",
     "typer>=0.12",
 ]
@@ -25,7 +26,10 @@ agent = [
     "langchain-tavily",
 ]
 vfs = ["mirage-ai"]
-pg = ["asyncpg"]  # Mirage postgres resource 依赖（把 Postgres 当 VFS 挂进会话）
+pg = [
+    "asyncpg",            # Mirage postgres resource（把 Postgres 当 VFS 挂进会话）
+    "psycopg[binary]",    # MetricStore 安全中介取数层（同步只读连接）
+]
 doc = ["docling"]
 embed = ["sentence-transformers>=3.0", "torch", "numpy>=1.26"]  # bge-m3 跨语言语义检索（§9）；torch 直列以便走 cu128 源
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]

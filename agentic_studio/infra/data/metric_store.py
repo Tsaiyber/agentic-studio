@@ -1,28 +1,76 @@
 """MetricStore —— 指标数据库的**安全中介取数层**（架构「DB 双通道」之安全版）。
 
-设计原则：**agent 永不写 SQL、永不直连库**。只暴露一组**具名、只读、参数化**的取数原语，
-SQL 全部在本文件内写死、仅以白名单内的 indicator_code / region_name / year 作绑定参数：
+设计原则：**agent 永不写 SQL、永不直连库**。只暴露一组**具名、只读、参数化**的取数原语：
 
-- **只读**：连接后即 `SET default_transaction_read_only = on` + `statement_timeout`，服务端拒写/拒慢。
-- **白名单**：indicator_code 必须在 `*_meta` 加载的集合内、region 必须在 region 维表内，否则拒绝。
-- **无字符串拼接**：表名固定（两个宽表视图），值走参数占位符。
-- **产物是证据**：`as_evidence()` 把时序/分区数据渲染成带出处 `[db:...]` 的证据记录，
-  与语料证据同构（{id,title,text,importance,source}），直接喂 grounded-write 的 write_section。
+- **只读**：连接即 `SET default_transaction_read_only = on` + `statement_timeout`，服务端拒写/拒慢。
+- **白名单**：indicator_code 必须在 meta 表加载的集合内、region 必须在地区维表内，否则拒绝。
+- **无字符串拼接**：表/视图名来自 **plugin 的 datasource.yaml**（人写的可信配置，且经标识符
+  白名单正则校验），值一律走参数占位符；agent 输入永远只是"值"。
+- **产物是证据**：`as_evidence()` 渲染成与语料证据同构的 `{id,title,text,importance,source}`。
 
-依赖 psycopg（sync）。DSN 由调用方传入（敏感信息不进库、不硬编码）。
+**领域无关**：库结构（视图/meta 表/地区表/默认地区/来源名）全部由 `MetricSourceConfig`
+注入（来自 plugin），本文件不含任何具体领域字面量。依赖 psycopg（sync）；DSN 由调用方传入。
 """
 
 from __future__ import annotations
 
+import re
+import zlib
 from dataclasses import dataclass
 from typing import Any
 
-_RAW_VIEW = "vw_region_time_indicator_raw"
-_DERIVED_VIEW = "vw_region_time_indicator_derived"
-_PROVINCE = "四川省"
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
-def _summarize(s: "MetricSeries") -> str:
+def _ident(name: str) -> str:
+    """SQL 标识符白名单校验（配置可信但仍设防线；值参数不经此路径）。"""
+    if not _IDENT.match(name or ""):
+        raise ValueError(f"非法 SQL 标识符（datasource 配置错误）：{name!r}")
+    return name
+
+
+def _slug(s: str) -> str:
+    """稳定短哈希（crc32）。Python hash() 对 str 每进程随机化，不可用于持久 id。"""
+    return f"{zlib.crc32(s.encode('utf-8')):x}"
+
+
+@dataclass(frozen=True)
+class MetricSourceConfig:
+    """一个指标库的绑定声明（来自 plugin 的 datasource.yaml）。"""
+
+    raw_view: str = "vw_region_time_indicator_raw"
+    derived_view: str = "vw_region_time_indicator_derived"
+    raw_meta: str = "raw_indicator_meta"
+    derived_meta: str = "derived_indicator_meta"
+    region_table: str = "region"
+    time_table: str = "time_dimension"
+    default_region: str = ""
+    source_name: str = "metric_db"
+    dsn_env: str = ""
+
+    @classmethod
+    def from_dict(cls, d: dict) -> MetricSourceConfig:
+        views = d.get("views") or {}
+        meta = d.get("meta_tables") or {}
+        return cls(
+            raw_view=views.get("raw", cls.raw_view),
+            derived_view=views.get("derived", cls.derived_view),
+            raw_meta=meta.get("raw", cls.raw_meta),
+            derived_meta=meta.get("derived", cls.derived_meta),
+            region_table=d.get("region_table", cls.region_table),
+            time_table=d.get("time_table", cls.time_table),
+            default_region=d.get("default_region", ""),
+            source_name=d.get("source_name", cls.source_name),
+            dsn_env=d.get("dsn_env", ""),
+        )
+
+    def __post_init__(self) -> None:
+        for f in (self.raw_view, self.derived_view, self.raw_meta, self.derived_meta,
+                  self.region_table, self.time_table):
+            _ident(f)
+
+
+def _summarize(s: MetricSeries) -> str:
     """确定性派生摘要：期初/期末/累计变化/变化率/年均——放进证据，免模型自算（防算术错）。"""
     if len(s.points) < 2:
         return ""
@@ -61,9 +109,16 @@ class MetricSeries:
 class MetricStore:
     """安全取数层：连接一个指标库，暴露具名只读查询 + 证据渲染。"""
 
-    def __init__(self, dsn: str, *, statement_timeout_ms: int = 5000) -> None:
+    def __init__(
+        self,
+        dsn: str,
+        *,
+        config: MetricSourceConfig | None = None,
+        statement_timeout_ms: int = 5000,
+    ) -> None:
         import psycopg
 
+        self.cfg = config or MetricSourceConfig()
         self._conn = psycopg.connect(dsn, connect_timeout=5, autocommit=True)
         with self._conn.cursor() as cur:
             cur.execute("SET default_transaction_read_only = on")
@@ -80,35 +135,43 @@ class MetricStore:
             return cur.fetchall()
 
     def _load_allowlist(self) -> None:
-        for code, name, unit in self._q("select code,name,unit from raw_indicator_meta"):
+        for code, name, unit in self._q(f"select code,name,unit from {self.cfg.raw_meta}"):
             self._meta[code] = (name, unit, "raw")
-        for code, name, unit in self._q("select code,name,unit from derived_indicator_meta"):
+        for code, name, unit in self._q(f"select code,name,unit from {self.cfg.derived_meta}"):
             self._meta[code] = (name, unit, "derived")
-        self._regions = {r[0] for r in self._q("select name from region")}
+        self._regions = {r[0] for r in self._q(f"select name from {self.cfg.region_table}")}
 
     def _check(self, code: str, region: str) -> str:
         if code not in self._meta:
-            raise ValueError(f"未知指标 code：{code}（不在白名单 *_meta）")
+            raise ValueError(f"未知指标 code：{code}（不在白名单 meta 表）")
         if region not in self._regions:
-            raise ValueError(f"未知地区：{region}（不在 region 维表）")
-        return self._DERIVED_VIEW if self._meta[code][2] == "derived" else self._RAW_VIEW
+            raise ValueError(f"未知地区：{region}（不在地区维表）")
+        return self.cfg.derived_view if self._meta[code][2] == "derived" else self.cfg.raw_view
 
-    _RAW_VIEW = _RAW_VIEW
-    _DERIVED_VIEW = _DERIVED_VIEW
+    def _default_region(self, region: str | None) -> str:
+        r = region or self.cfg.default_region
+        if not r:
+            raise ValueError("未指定地区，且 datasource 未声明 default_region")
+        return r
 
     # ───────────────────────── 具名只读查询 ─────────────────────────
     def indicators(self) -> dict[str, tuple[str, str, str]]:
         """全部可用指标 code→(name,unit,kind)。"""
         return dict(self._meta)
 
+    def known_regions(self) -> set[str]:
+        """地区维表全集（scope 校验用）。"""
+        return set(self._regions)
+
     def years(self) -> list[int]:
-        rows = self._q("select distinct year from time_dimension order by year")
+        rows = self._q(f"select distinct year from {self.cfg.time_table} order by year")
         return [int(r[0]) for r in rows if r[0] is not None]
 
     def series(
-        self, code: str, region: str = _PROVINCE, *, years: tuple[int, int] | None = None
+        self, code: str, region: str | None = None, *, years: tuple[int, int] | None = None
     ) -> MetricSeries:
-        """某指标在某地区的历年时序（具名查询，参数化、只读）。years=(lo,hi) 可限定年份区间。"""
+        """某指标在某地区的历年时序（具名查询，参数化、只读）。years=(lo,hi) 限定年份区间。"""
+        region = self._default_region(region)
         view = self._check(code, region)
         sql = (
             f"select year, value from {view} "
@@ -124,30 +187,52 @@ class MetricStore:
         return MetricSeries(code=code, name=name, unit=unit, region=region, points=pts)
 
     def available_regions(self) -> dict[str, list[str]]:
-        """实际**有指标数据**的地区，按层级分组（用于诚实提示"有没有这个粒度"）。"""
+        """实际**有指标数据**的地区，按层级分组（诚实回答"有没有这个粒度"）。"""
         rows = self._q(
             "select r.level, v.region_name from "
-            f"(select distinct region_name from {self._RAW_VIEW}) v "
-            "join region r on r.name = v.region_name order by r.level, v.region_name"
+            f"(select distinct region_name from {self.cfg.raw_view}) v "
+            f"join {self.cfg.region_table} r on r.name = v.region_name "
+            "order by r.level, v.region_name"
         )
         out: dict[str, list[str]] = {}
         for level, name in rows:
             out.setdefault(level, []).append(name)
         return out
 
+    def availability_text(self) -> str:
+        """动态生成的数据覆盖说明（含维表里**存在但无数据**的层级，不靠硬编码）。"""
+        av = self.available_regions()
+        levels = [r[0] for r in self._q(
+            f"select distinct level from {self.cfg.region_table} order by level"
+        ) if r[0]]
+        lines = ["数据实际覆盖（按行政/分组层级）："]
+        for lv in levels or sorted(av):
+            rs = av.get(lv, [])
+            if rs:
+                lines.append(f"- {lv}：{len(rs)} 个 —— {'、'.join(rs)}")
+            else:
+                lines.append(f"- {lv}：**无数据**（维表有该层级、指标值未覆盖）")
+        yrs = self.years()
+        if yrs:
+            lines.append(f"年份：{min(yrs)}—{max(yrs)}（{'、'.join(map(str, yrs))}）")
+        return "\n".join(lines)
+
     def has_data(self, region: str) -> bool:
-        """该地区是否有指标数据（区县通常无 → 诚实返回 False）。"""
+        """该地区是否有指标数据（无 → 诚实返回 False）。"""
         return bool(self._q(
-            f"select 1 from {self._RAW_VIEW} where region_name = %s limit 1", (region,)
+            f"select 1 from {self.cfg.raw_view} where region_name = %s limit 1", (region,)
         ))
 
-    def by_region(self, code: str, year: int, *, parent: str = _PROVINCE) -> list[tuple[str, float]]:
-        """某指标某年在 parent 下各子地区（市州）的值，按值降序。"""
+    def by_region(
+        self, code: str, year: int, *, parent: str | None = None
+    ) -> list[tuple[str, float]]:
+        """某指标某年在 parent 下各子地区的值，按值降序。"""
+        parent = self._default_region(parent)
         view = self._check(code, parent)
         rows = self._q(
             f"select v.region_name, v.value from {view} v "
-            "join region r on r.name = v.region_name "
-            "join region p on p.id = r.parent_id "
+            f"join {self.cfg.region_table} r on r.name = v.region_name "
+            f"join {self.cfg.region_table} p on p.id = r.parent_id "
             "where v.indicator_code = %s and v.year = %s and p.name = %s and v.value is not null "
             "order by v.value desc",
             (code, int(year), parent),
@@ -156,44 +241,53 @@ class MetricStore:
 
     # ───────────────────────── 证据渲染（喂 grounded-write）─────────────────────────
     def as_evidence(
-        self, code: str, region: str = _PROVINCE, *, years: tuple[int, int] | None = None
+        self, code: str, region: str | None = None, *, years: tuple[int, int] | None = None
     ) -> dict[str, Any] | None:
         """把历年时序渲染成一条证据记录（{id,title,text,importance,source}）。
 
-        DB 为权威源 → importance=very_high（compose 可直接断言，见 §8 佐证强度）。
-        text 是紧凑事实表述，含出处 code，供 write_section 以 [id] 引用。years 限定年份区间。
+        DB 为权威源 → importance=very_high。证据 id 须为 [0-9A-Za-z_]（与 compose 引用正则
+        一致）且**跨进程稳定**：默认地区用裸 code，其它地区附 crc32 短哈希后缀。
         """
         s = self.series(code, region, years=years)
         if not s.points:
             return None
         body = "；".join(f"{y}年 {v:.2f}{s.unit}" for y, v in s.points)
-        # 证据 id 须为 [0-9A-Za-z_]（与 compose 的 [id] 引用正则一致）。省级用 code，其它地区附数字后缀。
-        rsuffix = "" if region == _PROVINCE else f"_{abs(hash(region)) % 10000}"
+        rsuffix = "" if s.region == self.cfg.default_region else f"_{_slug(s.region)}"
         nid = f"{code}{rsuffix}"
-        text = f"{region}{s.name}（{s.unit}）历年数据：{body}。{_summarize(s)}来源：耕地时空演变数据库指标 {code}。"
+        text = (
+            f"{s.region}{s.name}（{s.unit}）历年数据：{body}。{_summarize(s)}"
+            f"来源：{self.cfg.source_name} 指标 {code}。"
+        )
         return {
             "id": nid,
-            "title": f"{region}{s.name}历年",
+            "title": f"{s.region}{s.name}历年",
             "text": text,
             "importance": "very_high",
-            "source": f"smart_cropland_analytics:{code}",
+            "source": f"{self.cfg.source_name}:{code}",
         }
 
-    def region_evidence(self, code: str, year: int, *, parent: str = _PROVINCE, top: int = 21) -> dict[str, Any] | None:
-        """把某年各市州的值渲染成一条证据记录（分区对比用）。"""
+    def region_evidence(
+        self, code: str, year: int, *, parent: str | None = None, top: int = 30
+    ) -> dict[str, Any] | None:
+        """把某年 parent 下各子地区的值渲染成一条证据记录（分区对比用）。"""
+        parent = self._default_region(parent)
         rows = self.by_region(code, year, parent=parent)[:top]
         if not rows:
             return None
         name, unit, _ = self._meta[code]
         body = "；".join(f"{rn} {v:.2f}{unit}" for rn, v in rows)
-        nid = f"{code}_R{year}"
-        text = f"{year}年{parent}各市（州）{name}（{unit}）：{body}。来源：耕地时空演变数据库指标 {code}。"
+        psuffix = "" if parent == self.cfg.default_region else f"_{_slug(parent)}"
+        nid = f"{code}_R{year}{psuffix}"
+        text = (
+            f"{year}年{parent}下各地区{name}（{unit}）：{body}。"
+            f"来源：{self.cfg.source_name} 指标 {code}。"
+        )
         return {
             "id": nid,
-            "title": f"{year}年各市州{name}",
+            "title": f"{year}年{parent}分区{name}",
             "text": text,
             "importance": "very_high",
-            "source": f"smart_cropland_analytics:{code}",
+            "source": f"{self.cfg.source_name}:{code}",
         }
 
     def close(self) -> None:

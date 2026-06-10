@@ -1,15 +1,33 @@
-# 耕地时空演变简报 —— 大纲模板 + 指标绑定（从参考简报抽象而来）
+# 耕地时空演变简报 —— 大纲模板 + 指标绑定 + scope schema（从参考简报抽象而来）
 #
-# 这是 grounded-write 的「领域 plugin」核心：把简报结构 + 每节所需数据（DB 指标）声明在一起。
-# 驱动器按 evidence 规格调 MetricStore 的具名只读查询取证据，逐节 grounded 撰写。
-# evidence.kind: series（某指标历年时序）| by_region（某指标某年各市州）
-# 指标 code 全部来自库内 *_meta 白名单（MetricStore 校验），agent 不写 SQL。
+# 这是 grounded-write 的「领域 plugin」核心：把简报结构 + 每节所需数据（DB 指标）+
+# 本任务的范围维度（scope）声明在一起。能力层（grounded_brief）只做 schema 校验与绑定，
+# **不预设任何维度**——年份/地区是本领域的事，别的 plugin 可以是完全不同的维度。
+#
+# evidence 规格：kind 由 datasource 的 provider 提供（series / by_region）；
+#   值写 "$参数名" = 绑定 scope（列表值按 provider 的 fanout 键展开，如多地区对比）；
+#   when: "$参数名" = 该条规格由 scope 开关门控。
+# 指标 code 全部来自库内 meta 白名单（MetricStore 校验 + 载入时 lint），agent 不写 SQL。
 
 title: 耕地时空演变简报
-region: 四川省
-baseline_year: 2019      # “三调”基年
-latest_year: 2024
 language: 中文
+
+scope:
+  label: "$regions（$years年）"
+  params:
+    regions:
+      type: list_str
+      default: ["四川省"]
+      check: region
+      desc: 一个或多个地区（省/市州，可多选对比，如 ["成都市","绵阳市"]）
+    years:
+      type: year_range
+      default: null
+      desc: 年份区间 [起, 止]；缺省 = 数据全部年份
+    breakdown:
+      type: bool
+      default: true
+      desc: 是否按下级行政区（市州）做分区下钻对比
 
 sections:
   - id: "1"
@@ -17,26 +35,27 @@ sections:
     children:
       - id: "1.1"
         title: 耕地总体变化
-        key_question: 该地区耕地总面积自“三调”以来历年如何增减变化？
+        key_question: 该地区耕地总面积历年如何增减变化？
         target_words: 220
         evidence:
-          - {kind: series, code: FARMLAND_AREA}
-          - {kind: series, code: FARMLAND_AREA_CHANGE}
+          - {kind: series, code: FARMLAND_AREA, region: $regions, years: $years}
+          - {kind: series, code: FARMLAND_AREA_CHANGE, region: $regions, years: $years}
       - id: "1.2"
         title: 耕地二级类变化
         key_question: 水田、水浇地、旱地三类历年各自如何变化？
         target_words: 260
         evidence:
-          - {kind: series, code: PADDY_FIELD_AREA}
-          - {kind: series, code: IRRIGATED_LAND_AREA}
-          - {kind: series, code: DRY_LAND_AREA}
+          - {kind: series, code: PADDY_FIELD_AREA, region: $regions, years: $years}
+          - {kind: series, code: IRRIGATED_LAND_AREA, region: $regions, years: $years}
+          - {kind: series, code: DRY_LAND_AREA, region: $regions, years: $years}
       - id: "1.3"
-        title: 市（州）耕地情况
-        key_question: 各市（州）耕地面积分布与净增减格局如何？
+        title: 分区耕地情况
+        key_question: 下级各区域耕地面积分布与净增减格局如何？
         target_words: 240
+        optional: true   # 分区下钻：scope 关掉 breakdown 或该地区无下级数据时整节跳过（不算缺口）
         evidence:
-          - {kind: by_region, code: FARMLAND_AREA, year: 2024}
-          - {kind: by_region, code: FARMLAND_AREA, year: 2019}
+          - {kind: by_region, code: FARMLAND_AREA, year: 2024, parent: $regions, years: $years, when: $breakdown}
+          - {kind: by_region, code: FARMLAND_AREA, year: 2019, parent: $regions, years: $years, when: $breakdown}
 
   - id: "2"
     title: 人均耕地变化
@@ -53,17 +72,17 @@ sections:
     children:
       - id: "3.1"
         title: 耕地总体流向情况
-        key_question: “三调”以来耕地与其他地类间的流入/流出格局如何？
+        key_question: 耕地与其他地类间的流入/流出格局如何？
         target_words: 280
         evidence:
-          - {kind: series, code: INFLOW_FROM_GARDEN}
-          - {kind: series, code: INFLOW_FROM_FOREST}
-          - {kind: series, code: INFLOW_FROM_GRASSLAND}
-          - {kind: series, code: INFLOW_FROM_CONSTRUCTION}
-          - {kind: series, code: OUTFLOW_TO_GARDEN}
-          - {kind: series, code: OUTFLOW_TO_FOREST}
-          - {kind: series, code: OUTFLOW_TO_GRASSLAND}
-          - {kind: series, code: OUTFLOW_TO_CONSTRUCTION}
+          - {kind: series, code: INFLOW_FROM_GARDEN, region: $regions, years: $years}
+          - {kind: series, code: INFLOW_FROM_FOREST, region: $regions, years: $years}
+          - {kind: series, code: INFLOW_FROM_GRASSLAND, region: $regions, years: $years}
+          - {kind: series, code: INFLOW_FROM_CONSTRUCTION, region: $regions, years: $years}
+          - {kind: series, code: OUTFLOW_TO_GARDEN, region: $regions, years: $years}
+          - {kind: series, code: OUTFLOW_TO_FOREST, region: $regions, years: $years}
+          - {kind: series, code: OUTFLOW_TO_GRASSLAND, region: $regions, years: $years}
+          - {kind: series, code: OUTFLOW_TO_CONSTRUCTION, region: $regions, years: $years}
 
   - id: "4"
     title: 耕地空间格局变化
@@ -73,18 +92,18 @@ sections:
         key_question: 该地区耕地破碎度历年如何变化？
         target_words: 160
         evidence:
-          - {kind: series, code: FARMLAND_FRAGMENTATION}
-          - {kind: series, code: FARMLAND_FRAGMENTATION_CHANGE}
+          - {kind: series, code: FARMLAND_FRAGMENTATION, region: $regions, years: $years}
+          - {kind: series, code: FARMLAND_FRAGMENTATION_CHANGE, region: $regions, years: $years}
       - id: "4.2"
         title: 耕地坡度变化
         key_question: 各坡度等级（≤2°/2-6°/6-15°/15-25°/>25°）耕地面积如何变化？
         target_words: 240
         evidence:
-          - {kind: series, code: SLOPE_0_2_AREA}
-          - {kind: series, code: SLOPE_2_6_AREA}
-          - {kind: series, code: SLOPE_6_15_AREA}
-          - {kind: series, code: SLOPE_15_25_AREA}
-          - {kind: series, code: SLOPE_25_PLUS_AREA}
+          - {kind: series, code: SLOPE_0_2_AREA, region: $regions, years: $years}
+          - {kind: series, code: SLOPE_2_6_AREA, region: $regions, years: $years}
+          - {kind: series, code: SLOPE_6_15_AREA, region: $regions, years: $years}
+          - {kind: series, code: SLOPE_15_25_AREA, region: $regions, years: $years}
+          - {kind: series, code: SLOPE_25_PLUS_AREA, region: $regions, years: $years}
 
   - id: "5"
     title: 耕地生态格局变化
@@ -94,17 +113,17 @@ sections:
         key_question: 耕地与园地、林地之间的双向转换规模如何？
         target_words: 200
         evidence:
-          - {kind: series, code: OUTFLOW_TO_GARDEN}
-          - {kind: series, code: INFLOW_FROM_GARDEN}
-          - {kind: series, code: OUTFLOW_TO_FOREST}
-          - {kind: series, code: INFLOW_FROM_FOREST}
+          - {kind: series, code: OUTFLOW_TO_GARDEN, region: $regions, years: $years}
+          - {kind: series, code: INFLOW_FROM_GARDEN, region: $regions, years: $years}
+          - {kind: series, code: OUTFLOW_TO_FOREST, region: $regions, years: $years}
+          - {kind: series, code: INFLOW_FROM_FOREST, region: $regions, years: $years}
       - id: "5.2"
         title: 稳定与不稳定耕地变化
         key_question: 稳定耕地、不稳定耕地面积历年如何变化？
         target_words: 180
         evidence:
-          - {kind: series, code: STABLE_FARMLAND_AREA}
-          - {kind: series, code: UNSTABLE_FARMLAND_AREA}
+          - {kind: series, code: STABLE_FARMLAND_AREA, region: $regions, years: $years}
+          - {kind: series, code: UNSTABLE_FARMLAND_AREA, region: $regions, years: $years}
 
   - id: "6"
     title: 耕地变化原因分析
@@ -114,27 +133,27 @@ sections:
         key_question: 耕地流向林地/草地的规模反映的生态退耕影响？
         target_words: 150
         evidence:
-          - {kind: series, code: OUTFLOW_TO_FOREST}
-          - {kind: series, code: OUTFLOW_TO_GRASSLAND}
+          - {kind: series, code: OUTFLOW_TO_FOREST, region: $regions, years: $years}
+          - {kind: series, code: OUTFLOW_TO_GRASSLAND, region: $regions, years: $years}
       - id: "6.2"
         title: 农业产业结构调整
         key_question: 耕地与园地间的转换反映的种植结构调整？
         target_words: 150
         evidence:
-          - {kind: series, code: OUTFLOW_TO_GARDEN}
-          - {kind: series, code: INFLOW_FROM_GARDEN}
+          - {kind: series, code: OUTFLOW_TO_GARDEN, region: $regions, years: $years}
+          - {kind: series, code: INFLOW_FROM_GARDEN, region: $regions, years: $years}
       - id: "6.3"
         title: 建设占用
         key_question: 耕地流向建设用地的规模？
         target_words: 130
         evidence:
-          - {kind: series, code: OUTFLOW_TO_CONSTRUCTION}
+          - {kind: series, code: OUTFLOW_TO_CONSTRUCTION, region: $regions, years: $years}
       - id: "6.4"
         title: 耕地保护政策成效
         key_question: 各地类流入耕地（恢复补充）反映的耕地保护政策成效？
         target_words: 170
         evidence:
-          - {kind: series, code: INFLOW_FROM_GARDEN}
-          - {kind: series, code: INFLOW_FROM_FOREST}
-          - {kind: series, code: INFLOW_FROM_GRASSLAND}
-          - {kind: series, code: INFLOW_FROM_CONSTRUCTION}
+          - {kind: series, code: INFLOW_FROM_GARDEN, region: $regions, years: $years}
+          - {kind: series, code: INFLOW_FROM_FOREST, region: $regions, years: $years}
+          - {kind: series, code: INFLOW_FROM_GRASSLAND, region: $regions, years: $years}
+          - {kind: series, code: INFLOW_FROM_CONSTRUCTION, region: $regions, years: $years}

@@ -1,6 +1,8 @@
-"""CLI 入口。子命令：info / chat（debug 入口）/ research（DeepResearch，gen 家族）。
-
-grounded-write 尚未接入 CLI（仍由 scripts/experiments 驱动；接入是下一步）。"""
+"""CLI 入口。子命令：
+- info / chat（debug 入口）/ research（DeepResearch，gen 家族）
+- write（通用 runtime 对话：/能力 @plugin 约定，--session 续跑）
+- brief（grounded-write 一次性驱动：plugin + scope JSON）
+- sessions（列举持久会话）"""
 
 from __future__ import annotations
 
@@ -203,6 +205,100 @@ def research(
         f"web={'on' if web else 'off'}{db_note}[/]\n"
     )
     _stream_session(sess, deepresearch_opening(brief))
+
+
+_SKILLS_DEFAULT = str(Path(__file__).parent / "skills")
+
+
+@app.command()
+def write(
+    message: str = typer.Argument(
+        ..., help="对话消息（形如 '/grounded-writing @<plugin> 需求'，或普通聊天）"
+    ),
+    session: str = typer.Option(
+        "studio", "--session", "-s", help="会话 id（同 id+workspace = 续跑）"
+    ),
+    workspace: str = typer.Option("", "--workspace", "-w", help="工作区（默认按会话 id 定位）"),
+    model: str = typer.Option("deepseek:deepseek-chat", "--model", "-m"),
+    skills_dir: str = typer.Option(
+        _SKILLS_DEFAULT, "--skills", help="skills 根目录（能力+plugin 同处）"
+    ),
+    corpus: str = typer.Option("", "--corpus", help="只读参考文档目录（挂 /corpus）"),
+) -> None:
+    """通用 runtime 对话会话（统一 workspace；session 不绑定 plugin，能力按需拉起）。"""
+    load_dotenv()
+    _require_model_key(model)
+
+    from agentic_studio.workflows.chat_runtime import build_chat_session
+
+    base = os.environ.get("AS_WORKSPACE_ROOT") or str(Path.cwd() / ".workspaces")
+    ws = workspace or str(Path(base) / f"write-{session}")
+    sess = build_chat_session(
+        ws, model, skills_root=skills_dir,
+        corpus_dir=corpus or None, session_id=session,
+    )
+    rprint(f"[dim]workspace={ws}  session={session}  model={model}[/]\n")
+    _stream_session(sess, message)
+
+
+@app.command()
+def brief(
+    plugin: str = typer.Argument(..., help="领域 plugin：skills 目录下的名字，或 plugin 目录路径"),
+    scope: str = typer.Option(
+        "{}", "--scope",
+        help='scope JSON（键见 plugin 的 scope schema），如 \'{"regions":["成都市"]}\'',
+    ),
+    workspace: str = typer.Option("", "--workspace", "-w"),
+    model: str = typer.Option("deepseek:deepseek-chat", "--model", "-m"),
+    skills_dir: str = typer.Option(_SKILLS_DEFAULT, "--skills"),
+) -> None:
+    """一次性跑 grounded-write 驱动器（不经对话；产物落 workspace）。"""
+    import json as _json
+
+    load_dotenv()
+    _require_model_key(model)
+
+    from agentic_studio.infra.research.verify import Verifier
+    from agentic_studio.workflows.grounded_brief import run_brief
+
+    plugin_dir = plugin if Path(plugin).is_dir() else str(Path(skills_dir) / plugin)
+    base = os.environ.get("AS_WORKSPACE_ROOT") or str(Path.cwd() / ".workspaces")
+    ws = workspace or str(Path(base) / f"brief-{Path(plugin_dir).name}")
+    try:
+        def _ev(k: str, a: dict) -> None:
+            if k in ("section", "section_done"):
+                rprint(f"[dim][{k}] {a}[/]")
+
+        res = run_brief(
+            plugin_dir, model, ws,
+            scope=_json.loads(scope or "{}"), verifier=Verifier(model), on_event=_ev,
+        )
+    except (ValueError, RuntimeError) as e:
+        rprint(f"[red]{e}[/]")
+        raise typer.Exit(1) from e
+    rprint(f"\n[bold green]完成[/] 范围：{res['scope']}  节：{res['sections']}"
+           f"（跳过 {res['skipped'] or '无'}）  证据：{res['evidence']}  "
+           f"判断队列：{res['judgment_items']}")
+    rprint(f"manuscript: {res['manuscript_path']}")
+
+
+@app.command()
+def sessions(
+    base: str = typer.Option(
+        "", "--base", help="会话工作区根（默认 AS_WORKSPACE_ROOT 或 ./.workspaces）"
+    ),
+) -> None:
+    """列举持久会话（各 workspace 的 .session.json）。"""
+    from agentic_studio.infra.session_registry import list_sessions
+
+    root = base or os.environ.get("AS_WORKSPACE_ROOT") or str(Path.cwd() / ".workspaces")
+    rows = list_sessions(root)
+    if not rows:
+        rprint(f"[dim]{root} 下没有持久会话[/]")
+        return
+    for r in rows:
+        rprint(f"- [bold]{r.get('session_id')}[/]  {r.get('workspace')}  "
+               f"created={r.get('created')}  capabilities={r.get('plugin', '')}")
 
 
 if __name__ == "__main__":

@@ -1,15 +1,15 @@
-"""统一 workspace demo：DeepAgentsSession（Mirage VFS）+ cropland skill + 安全 DB 取数。
+"""统一 workspace demo（通用 chat runtime）：薄系统提示 + 能力按列表注入 + /能力 @plugin 约定。
 
-对话生成简报 → 产出落 VFS /manuscript.md、/evidence/ → agent 经 VFS 文件工具读产物再汇报。
-参考文档目录挂只读 /corpus（"参考文档/md/txt 入统一 workspace"）。
+会话不绑定任何 plugin：/skills 挂全部 skill（能力+领域），agent 按消息约定自行拉起；
+产物落 VFS /manuscript.md、/evidence/，agent 经文件工具读产物再汇报（read-from-artifact）。
+命令执行（execute）已禁用（allow_exec=False，防经子进程绕过安全中介）。
 
-  PYTHONUTF8=1 CROPLAND_DSN="host=... dbname=smart_cropland_analytics user=... password=..." \
-    uv run --with "psycopg[binary]" python scripts/experiments/cropland_session_test.py
+  PYTHONUTF8=1 uv run --extra pg python scripts/experiments/cropland_session_test.py
+（DSN 经 env CROPLAND_DSN，由 plugin 的 datasource.yaml 声明 dsn_env）
 """
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
@@ -17,18 +17,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from dotenv import load_dotenv  # noqa: E402
 
-from agentic_studio.infra.data import MetricStore  # noqa: E402
-from agentic_studio.workflows.cropland_agent import build_brief_session  # noqa: E402
+from agentic_studio.workflows.chat_runtime import build_chat_session  # noqa: E402
 
-PLUGIN = "agentic_studio/skills/cropland-spatiotemporal"
+SKILLS = "agentic_studio/skills"
 WORKSPACE = str(Path.cwd() / ".cache" / "cropland_session")
 CORPUS = "E:/WorkSpace/SmartCroplandAnalytics/deepresearch/test_docs"
 MODEL = "deepseek:deepseek-chat"
-DSN = os.environ.get("CROPLAND_DSN", "")
 
 
 def stream(sess, msg: str) -> None:
-    print(f"\n{'='*70}\n>>> 用户：{msg}\n{'-'*70}")
+    print(f"\n{'=' * 70}\n>>> 用户：{msg}\n{'-' * 70}")
     for ev in sess.prompt(msg):
         if ev.type == "text_delta":
             print(ev.text, end="", flush=True)
@@ -43,20 +41,18 @@ def stream(sess, msg: str) -> None:
 
 
 def main() -> None:
-    load_dotenv()
-    if not DSN:
-        sys.exit("请设置 CROPLAND_DSN 环境变量")
-    store = MetricStore(DSN)
-    sess = build_brief_session(PLUGIN, store, MODEL, WORKSPACE, corpus_dir=CORPUS, session_id="cs-demo")
+    load_dotenv(".env")
+    sess = build_chat_session(
+        WORKSPACE, MODEL, skills_root=SKILLS, corpus_dir=CORPUS, session_id="cs-demo"
+    )
     print(f"统一 workspace：{WORKSPACE}（/ = 产物；/skills = 技能；/corpus = 参考文档）")
     try:
         stream(sess, "先 ls 一下工作区和 /corpus 看看有什么")
-        stream(sess, "帮我写成都市2020到2023年耕地数量变化和结构变化的简报，写好后读 /manuscript.md 把要点讲给我")
+        stream(sess, "/grounded-writing @cropland-spatiotemporal 写成都市2020到2023年"
+                     "耕地数量变化和结构变化的简报，写好后读 /manuscript.md 把要点讲给我")
     finally:
         sess.close()
-        store.close()
-    # 证明产物落在统一 workspace
-    print(f"\n===== workspace 落盘 =====")
+    print("\n===== workspace 落盘 =====")
     for p in sorted(Path(WORKSPACE).rglob("*")):
         if p.is_file():
             print("  ", p.relative_to(WORKSPACE))

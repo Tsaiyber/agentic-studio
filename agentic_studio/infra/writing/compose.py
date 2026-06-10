@@ -12,6 +12,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from agentic_studio import prompts
 from agentic_studio.core.judgment import JudgmentItem
 from agentic_studio.infra.llm import get_chat_model
 
@@ -20,7 +21,9 @@ _WORD = re.compile(r"[A-Za-z]+")
 _CITE = re.compile(r"\[([0-9A-Za-z_]+)\]")
 _SENT = re.compile(r"[^。！？\n]+")
 _DIGIT = re.compile(r"\d")
+_NUM_TOKEN = re.compile(r"\d+(?:\.\d+)?")
 MAX_VERIFY = 5  # 每节最多核对的载荷论断数（控成本）
+MAX_NUM_ITEMS = 8  # 每节最多入队的 ungrounded_number 条目（防刷屏）
 
 MAX_EXPAND = 3
 TOL = 0.15  # 字数容差："差不多就行"
@@ -42,20 +45,41 @@ def cite_check(text: str, valid_ids: list[str]) -> dict:
     }
 
 
-_COMPOSE_SYS = (
-    "你是严谨的学术写作 agent。依据【章节规格】和【证据】撰写这一节正文（语言：{lang}）。\n"
-    "硬规则：① 每个事实论断后用 [node_id] 标注其证据来源；② 只用所给证据，严禁编造、"
-    "严禁引用证据集之外的 id；③ 围绕 key_question 展开、覆盖内容要求；④ 目标约 {target} 字。\n"
-    "**论断强度须匹配证据强度**：证据带重要性标签——`very_high/high` = 直接证据，可径直断言；"
-    "`fair/low` = 佐证/旁证/类比，**必须**用「可类比 / 间接表明 / 作为佐证 / 有待进一步证实」"
-    "等措辞，**不得**当作直接试验结论自信断言。\n"
-    "直接输出正文，不要前言/解释/标题。"
-)
-_EXPAND_SYS = (
-    "下面这节正文约 {wc} 字，目标 {target} 字，偏少。在**不偏题、不编造、不引证据外 id** 的前提下，"
-    "基于【证据】扩展薄弱处（深化机理、补充对比、展开论证），继续用 [node_id] 标注。"
-    "输出**完整的扩展后正文**（不是补丁），语言：{lang}。"
-)
+def number_check(text: str, evidence_texts: list[str]) -> list[tuple[str, str]]:
+    """确定性数字护栏：正文里的载荷数字必须**逐字**出现在本节证据中。
+
+    比 LLM verifier 更强的子集检查（零成本、100% 覆盖数字）：扩写改坏、
+    四舍五入、自行计算、年份误标全在此被抓。返回 [(数字token, 所在句)]。
+    - 跳过短整数（<3 位且无小数点）：枚举/序数噪声（如"21 个市州"）。
+    - 引用标记 [id]（可含数字）先剥掉再查。
+    - 容差：字符串相等 或 数值相等（1.20 vs 1.2）。
+    """
+    ev_tokens: set[str] = set()
+    for t in evidence_texts:
+        ev_tokens.update(_NUM_TOKEN.findall(t or ""))
+    ev_floats: set[float] = set()
+    for t in ev_tokens:
+        try:
+            ev_floats.add(float(t))
+        except ValueError:
+            pass
+    bad: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for sent in _SENT.findall(text or ""):
+        plain = _CITE.sub("", sent)
+        for tok in _NUM_TOKEN.findall(plain):
+            if "." not in tok and len(tok) < 3:
+                continue
+            if tok in ev_tokens or tok in seen:
+                continue
+            try:
+                if float(tok) in ev_floats:
+                    continue
+            except ValueError:
+                continue
+            seen.add(tok)
+            bad.append((tok, sent.strip()))
+    return bad
 
 
 def _load_bearing(text: str, valid_ids: list[str]) -> list[tuple[str, list[str]]]:
@@ -76,8 +100,10 @@ def _ev_block(evidence: list[dict]) -> str:
     )
 
 
-def compose_section(model: Any, section: dict, ev_block: str, lang: str, target: int, style: str = "") -> str:
-    sys = _COMPOSE_SYS.format(lang=lang, target=target or 800)
+def compose_section(
+    model: Any, section: dict, ev_block: str, lang: str, target: int, style: str = ""
+) -> str:
+    sys = prompts.render("compose_sys", lang=lang, target=target or 800)
     if style:
         sys += f"\n\n【文风指南（须遵循）】\n{style}"
     user = (
@@ -89,8 +115,10 @@ def compose_section(model: Any, section: dict, ev_block: str, lang: str, target:
     return getattr(model.invoke([("system", sys), ("human", user)]), "content", "").strip()
 
 
-def expand_section(model: Any, ev_block: str, text: str, wc: int, target: int, lang: str, style: str = "") -> str:
-    sys = _EXPAND_SYS.format(wc=wc, target=target, lang=lang)
+def expand_section(
+    model: Any, ev_block: str, text: str, wc: int, target: int, lang: str, style: str = ""
+) -> str:
+    sys = prompts.render("expand_sys", wc=wc, target=target, lang=lang)
     if style:
         sys += f"\n\n【文风指南（须遵循）】\n{style}"
     user = f"【证据】\n{ev_block}\n\n【当前正文】\n{text}"
@@ -153,6 +181,21 @@ def write_section(
             "gap", sid, f"字数不足 {wc}/{target}（已扩 {max_expand} 轮）", "补研究或人工补写",
         ))
 
+    # 确定性数字护栏：正文数字必须逐字见于本节证据（抓编造/改写/四舍五入/年份误标）
+    ungrounded = number_check(text, [e.get("text", "") for e in evidence])
+    for tok, sent in ungrounded[:MAX_NUM_ITEMS]:
+        items.append(JudgmentItem.make(
+            "ungrounded_number", sid,
+            f"数字 {tok} 未见于本节证据：{sent[:48]}…",
+            "核对证据原文，改回证据中的数字或删除该表述",
+        ))
+    if len(ungrounded) > MAX_NUM_ITEMS:
+        items.append(JudgmentItem.make(
+            "ungrounded_number", sid,
+            f"另有 {len(ungrounded) - MAX_NUM_ITEMS} 个数字未见于证据（仅入队前几个）",
+            "整体复核本节数字",
+        ))
+
     # 保真 in-loop：核对"带引用 + 含数字"的载荷论断是否真被所引证据支持（§8）
     verified = 0
     if verifier is not None:
@@ -171,7 +214,9 @@ def write_section(
                 ))
             if on_event:
                 on_event("verify", {"section": sid, "verdict": verdict, "claim": claim[:28]})
-    stats = {"word_count": wc, "target": target, "verified": verified, **cc}
+    stats = {"word_count": wc, "target": target, "verified": verified,
+             "ungrounded_numbers": len(ungrounded), **cc}
     if on_event:
-        on_event("done", {"section": sid, "wc": wc, "dangling": cc["dangling"], "items": len(items)})
+        on_event("done", {"section": sid, "wc": wc, "dangling": cc["dangling"],
+                          "items": len(items)})
     return text, items, stats

@@ -56,11 +56,14 @@ class DeepAgentsSession:
         db_registry: list[DbHandle] | None = None,
         skills_mounts: dict[str, str] | None = None,
         checkpointer: Any = None,
+        allow_exec: bool = True,
+        closers: Sequence[Callable[[], None]] | None = None,
     ) -> None:
         self._sid = session_id
         Path(workspace_root).mkdir(parents=True, exist_ok=True)
         self._root = workspace_root
         self._db_registry = db_registry or []
+        self._closers = list(closers or [])
         # 一 session 一 Workspace = 隔离 VFS。EXEC 以支持 grep/glob/bash（经 ws.execute）。
         # 挂在 "/"：deepagents 文件工具按根路径写（如 /notes.md），须与挂载点对齐。
         # db_registry：把多个 Postgres 各挂为只读 /db/<alias>（结构/抽样走文件视图）。
@@ -75,7 +78,10 @@ class DeepAgentsSession:
             mode=mount_mode,
             session_id=session_id,
         )
-        self._backend = StudioBackend(self._ws, session_id=session_id)
+        # allow_exec=False：把 deepagents 的 execute 工具在 backend 层禁掉。Mirage 虚拟 shell
+        # 含真子进程的 python 执行内建，能读 env/任意磁盘路径 → 可绕过 MetricStore 等安全
+        # 中介拿到 DSN/密钥；不需要命令执行的会话（如写作 runtime）必须关掉。
+        self._backend = StudioBackend(self._ws, session_id=session_id, allow_exec=allow_exec)
         # DB 的 SQL 通道：run_sql/list_databases 复用 backend 常驻 loop + 各库只读池。
         tool_list: list[Any] = list(tools or [])
         if self._db_registry:
@@ -154,6 +160,19 @@ class DeepAgentsSession:
         for h in self._db_registry:
             try:
                 self._backend._run(h.resource.accessor.close())
+            except Exception:
+                pass
+        # 调用方注册的资源关闭器（如各 plugin 的 MetricStore 连接）。
+        for c in self._closers:
+            try:
+                c()
+            except Exception:
+                pass
+        # 持久 checkpointer 的底层连接（SqliteSaver.conn；InMemorySaver 无此属性，跳过）。
+        conn = getattr(self._checkpointer, "conn", None)
+        if conn is not None:
+            try:
+                conn.close()
             except Exception:
                 pass
         try:

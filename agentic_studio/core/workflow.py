@@ -7,7 +7,7 @@
   与 `graph_factory`。
 
 ControlMode 只回答一个问题：外层流程由谁控制（§5.2）。默认 CLOSED_LOOP，按实测失败缝毕业。
-当前注册：deepresearch（CLOSED_LOOP）。grounded-write preset 待接（替代已删的 monograph 固定 DAG）。
+当前注册：deepresearch、grounded-write（均 CLOSED_LOOP；后者是 /-workflow，领域经 plugin 参数化）。
 """
 
 from __future__ import annotations
@@ -65,6 +65,19 @@ class ResearchBrief(BaseModel):
     output_constraints: dict = Field(default_factory=dict, description="长度/格式")
 
 
+class GroundedWriteRequest(BaseModel):
+    """grounded-write 的 input_schema：领域 plugin + scope dict。
+
+    scope 的**维度由 plugin 声明**（outline.yaml 的 scope schema），故这里是开放 dict；
+    校验发生在能力层（grounded_brief.validate_scope），不在契约层预设年份/地区等领域概念。
+    """
+
+    plugin: str = Field(description="领域 plugin 名（skills 目录下的 skill-set）")
+    scope: dict = Field(
+        default_factory=dict, description="范围参数（键见 plugin 的 scope schema）+ 保留键 sections"
+    )
+
+
 # ──────────────────────────── Registry ────────────────────────────
 
 
@@ -106,6 +119,26 @@ def build_default_registry() -> WorkflowRegistry:
                 output_artifacts=["report.md", "knowledge_base/"],
             ),
             input_model=ResearchBrief,
+            graph_factory=None,
+        )
+    )
+    reg.register(
+        RuntimeWorkflowSpec(
+            manifest=WorkflowManifest(
+                workflow_id="grounded-write",
+                artifact_family="document",
+                action="gen",
+                control_mode=ControlMode.CLOSED_LOOP,
+                input_schema_id="GroundedWriteRequest",
+                skills=["grounded-writing"],  # 能力 SKILL；领域 plugin 经 scope.plugin 动态选
+                tools=["gw_generate", "gw_revise", "gw_availability", "gw_scope_schema",
+                       "gw_judgments", "gw_resolve_judgment"],
+                validators=["citations_resolve", "numbers_grounded", "queue_emitted"],
+                workspace_template="grounded-brief",
+                output_artifacts=["manuscript.md", "evidence/manifest.json",
+                                  "judgment_queue.json", "brief_state.json"],
+            ),
+            input_model=GroundedWriteRequest,
             graph_factory=None,
         )
     )
