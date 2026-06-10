@@ -58,3 +58,49 @@ def build_session(
         system_prompt=system_prompt,
         db_registry=build_db_registry(db_specs or []),
     )
+
+
+def build_chat_session(
+    workspace_root: str,
+    model: str = DEFAULT_MODEL,
+    *,
+    skills_root: str,
+    capabilities: Sequence[str] = ("grounded-writing",),
+    corpus_dir: str | None = None,
+    session_id: str = "chat",
+) -> SessionEngine:
+    """通用 runtime 对话会话（统一 workspace），**不绑死任何 plugin**（工程规范 §13）。
+
+    - 薄系统提示（prompts/runtime_sys.md：VFS 约定、`/能力 @plugin` 消息约定、诚实底线）；
+      能力 policy 经 /skills 的 SKILL.md 按需拉起；能力工具按 capabilities 列表注入。
+    - /skills、/corpus 由引擎强制只读挂载；**allow_exec=False**（写作会话不给命令执行，
+      防经子进程读 env/DSN 绕过安全中介）。
+    - 持久线程态 SqliteSaver 落 workspace/.thread.sqlite；closers **传引用**（能力工具
+      运行中途登记的连接关闭器也会在 close 时执行）。
+    """
+    from agentic_studio import prompts
+    from agentic_studio.infra.deepagents_engine import (
+        DeepAgentsSession,
+        make_sqlite_checkpointer,
+    )
+    from agentic_studio.infra.session_registry import write_session_meta
+    from agentic_studio.workflows.chat_runtime import build_capability_tools
+
+    tools, closers = build_capability_tools(
+        skills_root, workspace_root, model, capabilities, full_body=False
+    )
+    mounts = {"/skills": str(skills_root)}
+    if corpus_dir:
+        mounts["/corpus"] = corpus_dir
+    write_session_meta(workspace_root, session_id, plugin=",".join(capabilities))
+    return DeepAgentsSession(
+        session_id=session_id,
+        workspace_root=workspace_root,
+        model=model,
+        tools=tools,
+        system_prompt=prompts.load("runtime_sys"),
+        skills_mounts=mounts,
+        checkpointer=make_sqlite_checkpointer(workspace_root),
+        allow_exec=False,
+        closers=closers,
+    )

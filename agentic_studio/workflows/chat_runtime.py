@@ -1,10 +1,11 @@
-"""chat runtime —— 通用对话外壳（runtime/harness 是更高抽象，能力是可插的 /-workflow）。
+"""chat runtime —— 通用对话外壳的**工具层**（runtime/harness 是更高抽象，能力是可插的 /-workflow）。
 
 三层关系（工程规范 §13）：
-- **runtime（本文件）**：会话 + 工作区 VFS + skill 挂载/拉起 + 能力工具注入。**不绑定任何
-  领域，也不绑定任何能力**——不挂能力时就是普通对话 agent（日常对话即默认态）。
-- **能力（capability）**：如 grounded-writing——一组带前缀的工具（`gw_*`）+ 能力 SKILL.md
-  （policy）。经 `CAPABILITY_TOOLSETS` 注册，按 `capabilities=[...]` 列表注入会话。
+- **runtime**：会话 + 工作区 VFS + skill 挂载/拉起 + 能力工具注入。**不绑定任何领域/能力**——
+  不挂能力时就是普通对话 agent。会话装配在 `session/build.py::build_chat_session`（分层：
+  本文件只产工具；重框架装配归 session/infra 层）。
+- **能力（capability）**：一组带前缀的工具（`gw_*`）+ 能力 SKILL.md（policy）。经
+  `CAPABILITY_TOOLSETS` 注册，按 `capabilities=[...]` 列表注入会话。
   调用形态：`/<能力> @<plugin> <需求>`（约定写在薄 runtime 系统提示里）。
 - **plugin（领域）**：挂在 skills 目录下的 skill-set；能力工具以 plugin 名为参数动态消费
   ——**会话不绑死单 plugin**，挂进 /skills 即可被拉起。
@@ -16,7 +17,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -65,17 +67,27 @@ def make_runtime_tools(skills_root: str) -> list:
 
 
 def make_grounded_write_tools(
-    skills_root: str, workspace: str, model_spec: str, closers: list[Callable[[], None]]
+    skills_root: str,
+    workspace: str,
+    model_spec: str,
+    closers: list[Callable[[], None]],
+    *,
+    full_body: bool = True,
 ) -> list:
     """gw_* 工具：以 plugin 名为参数（会话不绑死单 plugin）。
 
-    每个 plugin 的 ProviderSet 按需构建并缓存（DSN 经 datasource.yaml 的 dsn_env 注入），
-    其 close 注册进会话 closers。verifier 全程在环（保真不是可选项）。
+    - plugin 元数据（yaml）与数据源（ProviderSet）**分开懒加载**：查 schema/列 plugin
+      不要求 DSN 可连；首次取数才建连接，并把 close 登记进会话 closers。
+    - 幂等以 brief_state.json 为准（plugin + 归一化 scope 相等 → 返回既有稿件，跨进程有效）。
+    - generate/revise 经同一把 workspace 锁串行化（防同轮并发工具调用交错写产物）。
+    - full_body=False（统一 workspace 外壳）：generate 返回摘要 + "先 read_file 再汇报"指引，
+      不整篇回灌上下文；True（裸外壳，无文件工具）：返回全文（唯一 grounding 通道）。
     """
     root = Path(skills_root)
-    _cache: dict[str, dict] = {}
+    meta_cache: dict[str, dict] = {}
+    pset_cache: dict[str, Any] = {}
     _verifier: list[Any] = []
-    _last: dict[str, str] = {}  # 幂等：plugin → 上次生成的 scope 签名
+    wlock = threading.Lock()
 
     def _verifier_get() -> Any:
         if not _verifier:
@@ -84,19 +96,26 @@ def make_grounded_write_tools(
             _verifier.append(Verifier(model_spec))
         return _verifier[0]
 
-    def _plugin(name: str) -> dict:
-        if name in _cache:
-            return _cache[name]
+    def _meta(name: str) -> dict:
+        """plugin 元数据（纯 yaml，不碰数据源）。"""
+        if name in meta_cache:
+            return meta_cache[name]
         d = root / name
         if not (d / "outline.yaml").is_file():
             avail = [p.parent.name for p in root.glob("*/outline.yaml")]
             raise ValueError(
                 f"无此领域 plugin：{name}。可用：{', '.join(avail) or '（无）'}（gw_plugins 可查）"
             )
-        pset = gb.build_provider_set(d)
-        closers.append(pset.close)
-        _cache[name] = {"dir": str(d), "pset": pset, "plugin": gb.load_plugin(d)}
-        return _cache[name]
+        meta_cache[name] = {"dir": str(d), "plugin": gb.load_plugin(d)}
+        return meta_cache[name]
+
+    def _pset(name: str) -> Any:
+        """plugin 数据源（按需建连接、缓存、登记会话级关闭）。"""
+        if name not in pset_cache:
+            ps = gb.build_provider_set(_meta(name)["dir"])
+            closers.append(ps.close)
+            pset_cache[name] = ps
+        return pset_cache[name]
 
     def _scope_dict(scope: Any) -> dict:
         if scope is None:
@@ -106,6 +125,15 @@ def make_grounded_write_tools(
         if not isinstance(scope, dict):
             raise ValueError("scope 须为 JSON 对象（dict）")
         return scope
+
+    def _read_state() -> dict | None:
+        f = Path(workspace) / gb.STATE_FILE
+        if not f.is_file():
+            return None
+        try:
+            return json.loads(f.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            return None
 
     @tool
     def gw_plugins() -> str:
@@ -126,7 +154,7 @@ def make_grounded_write_tools(
     @tool
     def gw_scope_schema(plugin: str) -> str:
         """查某 plugin 声明的 scope 维度（参数/类型/默认/说明）与可选章节。意图解析前调用。"""
-        p = _plugin(plugin)["plugin"]
+        p = _meta(plugin)["plugin"]
         schema = (p["outline"].get("scope") or {}).get("params") or {}
         lines = [f"plugin「{plugin}」的 scope 维度："]
         for name, spec in schema.items():
@@ -143,53 +171,65 @@ def make_grounded_write_tools(
     @tool
     def gw_availability(plugin: str) -> str:
         """查某 plugin 数据源**实际覆盖**哪些对象/层级/年份。不确定能不能做时先调它，诚实第一。"""
-        return _plugin(plugin)["pset"].availability()
+        return _pset(plugin).availability()
 
     @tool
     def gw_generate(plugin: str, scope: dict | None = None) -> str:
         """按 scope 生成全篇（grounded-write）。scope 是 JSON 对象，键见 gw_scope_schema。
-        产物落工作区：/manuscript.md、/evidence/、/judgment_queue.md。返回摘要+正文。"""
-        info = _plugin(plugin)
-        sd = _scope_dict(scope)
-        sig = json.dumps(sd, ensure_ascii=False, sort_keys=True)
-        if _last.get(plugin) == sig and (Path(workspace) / "manuscript.md").exists():
-            body = (Path(workspace) / "manuscript.md").read_text(encoding="utf-8")
-            return (
-                "该 scope 的简报**已生成过**（不重复生成）。正文如下，汇报只能引用其中数字：\n\n"
-                + body
+        产物落工作区：/manuscript.md、/evidence/、/judgment_queue.md。"""
+        with wlock:
+            try:
+                info = _meta(plugin)
+                pset = _pset(plugin)
+                norm = gb.validate_scope(info["plugin"], _scope_dict(scope), pset.validators)
+            except ValueError as e:
+                return f"无法生成：{e}"
+            # 幂等：以落盘状态为准（同 plugin + 同归一化 scope → 不重跑，跨进程有效）
+            state = _read_state()
+            same = (
+                state is not None
+                and state.get("plugin_dir") == str(Path(info["dir"]).resolve())
+                and state.get("scope") == gb.scope_jsonable(norm)
+                and (Path(workspace) / "manuscript.md").is_file()
             )
-        try:
-            res = gb.run_brief(
-                info["dir"], model_spec, workspace,
-                scope=sd, provider_set=info["pset"], verifier=_verifier_get(),
+            if same:
+                return _generate_reply(
+                    "该 scope 的简报**已生成过**（不重复生成）。", None, full_body, workspace
+                )
+            overwrite = ""
+            if state is not None:
+                overwrite = f"（注意：已覆盖此前简报，原范围：{state.get('label', '?')}）\n"
+            try:
+                res = gb.run_brief(
+                    info["dir"], model_spec, workspace,
+                    scope=norm, provider_set=pset, verifier=_verifier_get(),
+                )
+            except ValueError as e:
+                return f"无法生成：{e}"
+            gaps = "；".join(res["gaps"]) if res["gaps"] else "无"
+            skipped = "、".join(res["skipped"]) if res["skipped"] else "无"
+            errors = ("；**生成失败节：" + "、".join(res["errors"]) + "（可 gw_revise 单节重试）**"
+                      if res["errors"] else "")
+            head = (
+                f"{overwrite}已生成。范围：{res['scope']}；{res['sections']} 节"
+                f"（跳过：{skipped}{errors}），证据 {res['evidence']} 条，"
+                f"判断队列 {res['judgment_items']} 项；数据缺口：{gaps}"
             )
-        except ValueError as e:
-            return f"无法生成：{e}"
-        _last[plugin] = sig
-        gaps = "；".join(res["gaps"]) if res["gaps"] else "无"
-        skipped = "、".join(res["skipped"]) if res["skipped"] else "无"
-        body = Path(res["manuscript_path"]).read_text(encoding="utf-8")
-        return (
-            f"已生成。范围：{res['scope']}；{res['sections']} 节（跳过：{skipped}），"
-            f"证据 {res['evidence']} 条，判断队列 {res['judgment_items']} 项；数据缺口：{gaps}\n"
-            f"正文已写入工作区 /manuscript.md。\n\n"
-            "【以下是简报正文。向用户汇报时只能引用此正文中的内容与数字，"
-            "严禁改写、四舍五入或编造任何数字；如需概述也必须忠于下文】\n"
-            f"{body}"
-        )
+            return _generate_reply(head, res["manuscript_path"], full_body, workspace)
 
     @tool
     def gw_revise(plugin: str, section_id: str, instruction: str) -> str:
-        """单节修订：按指令重取证据并重写该节（如"3.1 突出建设占用对比"），整篇自动重装配。
-        不要为局部改动重跑 gw_generate。"""
-        info = _plugin(plugin)
-        try:
-            res = gb.revise_section(
-                info["dir"], workspace, section_id, instruction, model_spec,
-                provider_set=info["pset"], verifier=_verifier_get(),
-            )
-        except ValueError as e:
-            return f"无法修订：{e}"
+        """单节修订：按指令重取证据并重写该节（如"3.1 突出建设占用对比"），整篇自动重装配；
+        该节旧判断项自动失效（superseded）。不要为局部改动重跑 gw_generate。"""
+        with wlock:
+            try:
+                info = _meta(plugin)
+                res = gb.revise_section(
+                    info["dir"], workspace, section_id, instruction, model_spec,
+                    provider_set=_pset(plugin), verifier=_verifier_get(),
+                )
+            except ValueError as e:
+                return f"无法修订：{e}"
         if not res.get("ok"):
             return res.get("message", "修订失败")
         return (
@@ -225,27 +265,52 @@ def make_grounded_write_tools(
             gw_judgments, gw_resolve_judgment]
 
 
-# 能力注册表：能力名 → 工具工厂（skills_root, workspace, model_spec, closers) -> tools
-CAPABILITY_TOOLSETS: dict[str, Callable[[str, str, str, list], list]] = {
+def _generate_reply(head: str, manuscript_path: str | None, full_body: bool, workspace: str) -> str:
+    """generate 的回包：裸外壳回全文（唯一 grounding 通道）；VFS 外壳回摘要+读稿指引。"""
+    mp = Path(manuscript_path) if manuscript_path else Path(workspace) / "manuscript.md"
+    if full_body:
+        body = mp.read_text(encoding="utf-8")
+        return (
+            f"{head}\n正文已写入工作区 /manuscript.md。\n\n"
+            "【以下是简报正文。向用户汇报时只能引用此正文中的内容与数字，"
+            "严禁改写、四舍五入或编造任何数字；如需概述也必须忠于下文】\n"
+            f"{body}"
+        )
+    return (
+        f"{head}\n正文已写入工作区 /manuscript.md。\n"
+        "**汇报前必须先用 read_file 读 /manuscript.md（或相关节），只引用读到的内容与数字；"
+        "严禁凭记忆概述、改写或四舍五入。**"
+    )
+
+
+# 能力注册表：能力名 → 工具工厂（skills_root, workspace, model_spec, closers, *, full_body）
+CAPABILITY_TOOLSETS: dict[str, Callable[..., list]] = {
     "grounded-writing": make_grounded_write_tools,
 }
 
 
-def _build_tools(
-    skills_root: str, workspace: str, model_spec: str, capabilities: tuple[str, ...] | list[str]
+def build_capability_tools(
+    skills_root: str,
+    workspace: str,
+    model_spec: str,
+    capabilities: Sequence[str],
+    *,
+    full_body: bool = True,
 ) -> tuple[list, list[Callable[[], None]]]:
+    """runtime 工具 + 按列表注入的能力工具。返回 (tools, closers)——closers 由会话 close 调用，
+    **传引用**给会话（能力工具会在运行中途登记新关闭器，如 plugin 首次取数建的连接）。"""
     closers: list[Callable[[], None]] = []
     tools = make_runtime_tools(skills_root)
     for cap in capabilities:
         if cap not in CAPABILITY_TOOLSETS:
-            raise ValueError(
-                f"未注册的能力：{cap}。已注册：{', '.join(CAPABILITY_TOOLSETS)}"
-            )
-        tools += CAPABILITY_TOOLSETS[cap](skills_root, workspace, model_spec, closers)
+            raise ValueError(f"未注册的能力：{cap}。已注册：{', '.join(CAPABILITY_TOOLSETS)}")
+        tools += CAPABILITY_TOOLSETS[cap](
+            skills_root, workspace, model_spec, closers, full_body=full_body
+        )
     return tools, closers
 
 
-# ───────────────────────── 两种会话外壳 ─────────────────────────
+# ───────────────────────── 裸 langgraph 外壳（实验/调试用）─────────────────────────
 
 
 def build_react_agent(
@@ -253,60 +318,23 @@ def build_react_agent(
     model_spec: str,
     *,
     skills_root: str,
-    capabilities: tuple[str, ...] | list[str] = ("grounded-writing",),
+    capabilities: Sequence[str] = ("grounded-writing",),
     checkpointer: Any = None,
 ) -> Any:
-    """裸 langgraph 外壳（无 VFS；轻、便宜，验证意图→执行用）。系统提示=薄 runtime 约定。"""
+    """裸 langgraph 外壳（无 VFS/文件工具；轻、便宜，验证意图→执行用）。
+
+    无文件工具 ⇒ gw_generate 用 full_body=True（全文回包是它唯一的 grounding 通道）。
+    生产会话外壳见 session/build.py::build_chat_session（统一 workspace + 持久线程）。
+    """
     from langgraph.checkpoint.memory import MemorySaver
     from langgraph.prebuilt import create_react_agent
 
-    tools, _closers = _build_tools(skills_root, workspace, model_spec, capabilities)
+    tools, _closers = build_capability_tools(
+        skills_root, workspace, model_spec, capabilities, full_body=True
+    )
     return create_react_agent(
         get_chat_model(model_spec, temperature=0),
         tools,
         prompt=prompts.load("runtime_sys"),
         checkpointer=checkpointer or MemorySaver(),
-    )
-
-
-def build_chat_session(
-    workspace_root: str,
-    model_spec: str,
-    *,
-    skills_root: str,
-    capabilities: tuple[str, ...] | list[str] = ("grounded-writing",),
-    corpus_dir: str | None = None,
-    session_id: str = "chat",
-) -> Any:
-    """统一 workspace 会话（DeepAgentsSession + Mirage VFS），**不绑死任何 plugin**。
-
-    - 薄系统提示（runtime 约定）；能力 policy 经 /skills 的 SKILL.md 按需拉起。
-    - /skills 挂 skills_root（能力 + plugin 同处）；/corpus 可选只读参考文档。
-    - 持久线程态：SqliteSaver 落 workspace/.thread.sqlite，同 session_id 跨进程续跑。
-    - **allow_exec=False**：写作会话不给命令执行（防经子进程读 env/DSN 绕过安全中介）。
-    """
-    import sqlite3
-
-    from langgraph.checkpoint.sqlite import SqliteSaver
-
-    from agentic_studio.infra.deepagents_engine import DeepAgentsSession
-    from agentic_studio.infra.session_registry import write_session_meta
-
-    tools, closers = _build_tools(skills_root, workspace_root, model_spec, capabilities)
-    mounts = {"/skills": str(skills_root)}
-    if corpus_dir:
-        mounts["/corpus"] = corpus_dir
-    Path(workspace_root).mkdir(parents=True, exist_ok=True)
-    write_session_meta(workspace_root, session_id, plugin=",".join(capabilities))
-    conn = sqlite3.connect(str(Path(workspace_root) / ".thread.sqlite"), check_same_thread=False)
-    return DeepAgentsSession(
-        session_id=session_id,
-        workspace_root=workspace_root,
-        model=model_spec,
-        tools=tools,
-        system_prompt=prompts.load("runtime_sys"),
-        skills_mounts=mounts,
-        checkpointer=SqliteSaver(conn),
-        allow_exec=False,
-        closers=closers,
     )

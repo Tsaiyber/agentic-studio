@@ -10,11 +10,16 @@
 
 **领域无关**：库结构（视图/meta 表/地区表/默认地区/来源名）全部由 `MetricSourceConfig`
 注入（来自 plugin），本文件不含任何具体领域字面量。依赖 psycopg（sync）；DSN 由调用方传入。
+
+**线程模型**：psycopg3 连接 threadsafety=2（自带内部锁）——多线程共享一条连接是安全的，
+但命令会串行化；run_brief 的节级并行在 DB 侧退化为串行（可接受：瓶颈在 LLM 调用）。
+连接断开时 `_q` 自动重连一次再重试（长会话/库重启的韧性）。
 """
 
 from __future__ import annotations
 
 import re
+import threading
 import zlib
 from dataclasses import dataclass
 from typing import Any
@@ -116,23 +121,46 @@ class MetricStore:
         config: MetricSourceConfig | None = None,
         statement_timeout_ms: int = 5000,
     ) -> None:
-        import psycopg
-
         self.cfg = config or MetricSourceConfig()
-        self._conn = psycopg.connect(dsn, connect_timeout=5, autocommit=True)
-        with self._conn.cursor() as cur:
-            cur.execute("SET default_transaction_read_only = on")
-            cur.execute(f"SET statement_timeout = {int(statement_timeout_ms)}")
+        self._dsn = dsn
+        self._timeout_ms = int(statement_timeout_ms)
+        self._reconnect_lock = threading.Lock()
+        self._conn = self._connect()
         # 白名单：指标 code→(name,unit,kind)；地区集合。启动时一次性加载。
         self._meta: dict[str, tuple[str, str, str]] = {}
         self._regions: set[str] = set()
         self._load_allowlist()
 
-    # ───────────────────────── 内部：白名单加载 ─────────────────────────
+    # ───────────────────────── 内部：连接 / 白名单加载 ─────────────────────────
+    def _connect(self) -> Any:
+        import psycopg
+
+        conn = psycopg.connect(self._dsn, connect_timeout=5, autocommit=True)
+        with conn.cursor() as cur:
+            cur.execute("SET default_transaction_read_only = on")
+            cur.execute(f"SET statement_timeout = {self._timeout_ms}")
+        return conn
+
     def _q(self, sql: str, params: tuple = ()) -> list[tuple]:
-        with self._conn.cursor() as cur:
-            cur.execute(sql, params)
-            return cur.fetchall()
+        import psycopg
+
+        try:
+            with self._conn.cursor() as cur:
+                cur.execute(sql, params)
+                return cur.fetchall()
+        except psycopg.OperationalError:
+            # 连接断开（空闲超时/库重启）→ 重连一次再试；只读会话级设置随 _connect 重建。
+            # 互斥：并行节下多线程同时掉线时只重连一次，其余线程复用新连接。
+            with self._reconnect_lock:
+                if self._conn.closed or self._conn.broken:
+                    try:
+                        self._conn.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    self._conn = self._connect()
+            with self._conn.cursor() as cur:
+                cur.execute(sql, params)
+                return cur.fetchall()
 
     def _load_allowlist(self) -> None:
         for code, name, unit in self._q(f"select code,name,unit from {self.cfg.raw_meta}"):

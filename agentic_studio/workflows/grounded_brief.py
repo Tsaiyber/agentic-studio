@@ -21,6 +21,7 @@ import re
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 from string import Template
 from typing import Any
@@ -111,7 +112,10 @@ def validate_scope(
         )
     out: dict[str, Any] = {}
     for name, p in schema.items():
-        val = _norm_value(name, p, scope.get(name, p.get("default")))
+        raw = scope.get(name, p.get("default"))
+        if isinstance(raw, list) and not raw:
+            raw = p.get("default")  # 空列表视同"未提供"→ 回退默认（防 [] 静默生成全缺口稿）
+        val = _norm_value(name, p, raw)
         chk = p.get("check")
         if val is not None and chk:
             checker = validators.get(chk)
@@ -129,6 +133,11 @@ def validate_scope(
         raise ValueError(f"未知章节 id：{', '.join(bad)}。可选：{', '.join(sorted(top_ids))}")
     out["sections"] = [str(s) for s in sections]
     return out
+
+
+def scope_jsonable(scope: dict) -> dict:
+    """归一化 scope → 可 JSON 序列化形态（tuple→list），供落盘与等值比较（幂等判定）。"""
+    return {k: list(v) if isinstance(v, tuple) else v for k, v in scope.items()}
 
 
 def _fmt(val: Any) -> str:
@@ -216,8 +225,13 @@ def lint_plugin(plugin: dict, pset: ProviderSet) -> list[str]:
 def _gather(
     section: dict, pset: ProviderSet, scope: dict, warns: list[str]
 ) -> list[dict]:
-    """按节规格 + scope 取证据。白名单拒绝/无数据 → 记原因、诚实留空（不杜撰）。"""
+    """按节规格 + scope 取证据。取数失败 → 记原因、诚实留空（不杜撰、不炸全篇）。
+
+    ValueError = 白名单/规格拒绝（预期内）；其它异常（连接断等）同样降级为该节缺口
+    并把异常类型记进原因——单节数据故障不应让整篇失败。
+    """
     evs: list[dict] = []
+    seen_ids: set[str] = set()
     for raw in section.get("evidence") or []:
         prov = pset.providers[raw.get("kind")]
         bound = _bind_spec(raw, scope)
@@ -225,9 +239,17 @@ def _gather(
             continue  # scope 把该规格门控掉了
         for s in _expand(bound, prov.fanout_keys):
             try:
-                evs += prov.gather(s)
+                got = prov.gather(s)
             except ValueError as e:
                 warns.append(f"{section.get('id', '?')}：{e}")
+                continue
+            except Exception as e:  # noqa: BLE001 —— 数据源故障：降级为缺口，不中断全篇
+                warns.append(f"{section.get('id', '?')}：取数失败 {type(e).__name__}: {e}")
+                continue
+            for e in got:
+                if e["id"] not in seen_ids:  # 跨规格撞 id（如 years 夹成同年）→ 去重
+                    seen_ids.add(e["id"])
+                    evs.append(e)
     return evs
 
 
@@ -299,6 +321,7 @@ def run_brief(
     parallel: int = 4,
 ) -> dict:
     """plugin + scope dict → 逐节取证据+撰写（并行）→ 装配 → 落 workspace（含状态/快照）。"""
+    started = datetime.now().isoformat(timespec="seconds")
     plugin = load_plugin(plugin_dir)
     outline, style = plugin["outline"], plugin["style"]
     lang = outline.get("language", "中文")
@@ -333,38 +356,54 @@ def run_brief(
             sid, title = sec.get("id", "?"), sec.get("title", "")
             heading = f"## {sid} {title}"
             warns: list[str] = []
-            evidence = _gather(sec, pset, scope, warns)
-            emit("section", {"id": sid, "title": title, "evidence": len(evidence)})
+            try:
+                evidence = _gather(sec, pset, scope, warns)
+                emit("section", {"id": sid, "title": title, "evidence": len(evidence)})
 
-            if not evidence:
-                if sec.get("optional"):
-                    # 可选节（如分区下钻）在该 scope 下无意义/无数据 → 跳过而非标缺口
-                    return {"id": sid, "heading": heading, "text": "", "status": "skipped",
-                            "items": [], "evidence": [], "warns": warns}
-                gap = sec.get("data_gap") or "；".join(warns) or "本节暂无可用数据证据"
+                if not evidence:
+                    if sec.get("optional"):
+                        # 可选节（如分区下钻）在该 scope 下无意义/无数据 → 跳过而非标缺口
+                        return {"id": sid, "heading": heading, "text": "",
+                                "status": "skipped", "items": [], "evidence": [],
+                                "warns": warns}
+                    gap = sec.get("data_gap") or "；".join(warns) or "本节暂无可用数据证据"
+                    return {
+                        "id": sid, "heading": heading,
+                        "text": f"（数据缺口：{gap}。本节待补数据后撰写。）", "status": "gap",
+                        "items": [JudgmentItem.make("gap", sid, gap, "补数据源或人工撰写")],
+                        "evidence": [], "warns": warns,
+                    }
+
+                section_dict = {
+                    "id": sid, "title": title, "content": note,
+                    "key_question": sec.get("key_question", ""),
+                    "word_count": sec.get("target_words") or 0,
+                }
+                text, items, stats = write_section(
+                    section_dict, evidence, model_spec, lang=lang, style=style,
+                    verifier=verifier,
+                    on_event=lambda t, a, sid=sid: emit(
+                        f"W:{t}", {"id": sid, **(a if isinstance(a, dict) else {})}
+                    ),
+                )
+                emit("section_done", {"id": sid, "wc": stats.get("word_count"),
+                                      "dangling": stats.get("dangling"),
+                                      "ungrounded": stats.get("ungrounded_numbers"),
+                                      "repairs": stats.get("repair_rounds")})
+                return {"id": sid, "heading": heading, "text": text, "status": "ok",
+                        "items": items, "evidence": evidence, "warns": warns}
+            except Exception as exc:  # noqa: BLE001 —— 单节失败（LLM 限流/网络等）不炸全篇
+                emit("section_error", {"id": sid, "error": f"{type(exc).__name__}: {exc}"})
                 return {
                     "id": sid, "heading": heading,
-                    "text": f"（数据缺口：{gap}。本节待补数据后撰写。）", "status": "gap",
-                    "items": [JudgmentItem.make("gap", sid, gap, "补数据源或人工撰写")],
+                    "text": f"（本节生成失败：{type(exc).__name__}。可对本节单独 revise 重试。）",
+                    "status": "error",
+                    "items": [JudgmentItem.make(
+                        "gap", sid, f"生成失败：{type(exc).__name__}: {exc}",
+                        "对该节 revise 重试或排查数据源/模型",
+                    )],
                     "evidence": [], "warns": warns,
                 }
-
-            section_dict = {
-                "id": sid, "title": title, "content": note,
-                "key_question": sec.get("key_question", ""),
-                "word_count": sec.get("target_words") or 0,
-            }
-            text, items, stats = write_section(
-                section_dict, evidence, model_spec, lang=lang, style=style, verifier=verifier,
-                on_event=lambda t, a, sid=sid: emit(
-                    f"W:{t}", {"id": sid, **(a if isinstance(a, dict) else {})}
-                ),
-            )
-            emit("section_done", {"id": sid, "wc": stats.get("word_count"),
-                                  "dangling": stats.get("dangling"),
-                                  "ungrounded": stats.get("ungrounded_numbers")})
-            return {"id": sid, "heading": heading, "text": text, "status": "ok",
-                    "items": items, "evidence": evidence, "warns": warns}
 
         if parallel > 1 and len(leaves) > 1:
             with ThreadPoolExecutor(max_workers=parallel) as pool:
@@ -388,9 +427,17 @@ def run_brief(
         _write_queue(ws, all_items)
         (ws / STATE_FILE).write_text(json.dumps({
             "plugin_dir": str(Path(plugin_dir).resolve()),
-            "scope": {k: list(v) if isinstance(v, tuple) else v for k, v in scope.items()},
+            "scope": scope_jsonable(scope),
             "label": label,
             "sections": sections_state,
+            # 溯源（轻量）：谁、在什么条件下写的——证据快照之外的 provenance 半边
+            "run": {
+                "model": model_spec,
+                "prompts_fingerprint": prompts.fingerprint(),
+                "started": started,
+                "finished": datetime.now().isoformat(timespec="seconds"),
+                "parallel": parallel,
+            },
         }, ensure_ascii=False, indent=2), encoding="utf-8")
 
         return {
@@ -399,6 +446,7 @@ def run_brief(
             "scope_dict": scope,
             "sections": sum(1 for r in results if r["status"] != "skipped"),
             "skipped": [r["id"] for r in results if r["status"] == "skipped"],
+            "errors": [r["id"] for r in results if r["status"] == "error"],
             "evidence": len(registry),
             "judgment_items": len(all_items),
             "gaps": [it.detail for it in all_items if it.type == "gap"],
@@ -423,19 +471,22 @@ def revise_section(
 ) -> dict:
     """按指令重写**一节**（重取证据 + grounded 重写 + 数字护栏），不重跑全篇。
 
-    依赖 run_brief 落盘的 brief_state.json；修订后整篇重装配（[N] 重编号保持一致）。
+    依赖 run_brief 落盘的 brief_state.json；修订后整篇重装配（[N] 重编号保持一致），
+    该节此前的 open 判断项自动标 superseded（指向旧文本的条目随修订失效）。
     """
     ws = Path(workspace)
     f = ws / STATE_FILE
     if not f.exists():
         raise ValueError("工作区没有 brief 状态（先 generate，再 revise）")
     state = json.loads(f.read_text(encoding="utf-8"))
+    # plugin ↔ state 一致性：稿件状态是哪个 plugin 生成的，就只能用它修订
+    state_dir = state.get("plugin_dir", "")
+    if state_dir and Path(plugin_dir).resolve() != Path(state_dir).resolve():
+        raise ValueError(
+            f"当前稿件由 plugin「{Path(state_dir).name}」生成，"
+            f"不能用「{Path(plugin_dir).name}」修订"
+        )
     plugin = load_plugin(plugin_dir)
-    scope = {
-        k: tuple(v) if isinstance(v, list) and k != "sections" and len(v) == 2
-        and all(isinstance(x, int) for x in v) else v
-        for k, v in state["scope"].items()
-    }
     label = state["label"]
 
     leaf = next(
@@ -450,6 +501,8 @@ def revise_section(
     own_pset = provider_set is None
     pset = provider_set or build_provider_set(plugin_dir)
     try:
+        # scope 重建复用同一条校验路径（year_range 等归一在 schema 里，不靠启发式猜）
+        scope = validate_scope(plugin, state["scope"], pset.validators)
         warns: list[str] = []
         evidence = _gather(leaf, pset, scope, warns)
         if not evidence:
@@ -475,7 +528,11 @@ def revise_section(
             ws, plugin, label, state["sections"], _merged_registry(ws, registry)
         )
         _write_manifest(ws, registry, merge=True)
+        # 旧文本的 open 判断项随修订失效（仍指向已不存在的句子）→ superseded；
+        # 同一问题若在新文本里复现，新条目同 id 会在 merge 时覆盖回 open。
+        _supersede_open_items(ws, str(section_id), keep_ids={it.id for it in items})
         _write_queue(ws, items, merge=True)
+        state.setdefault("run", {})["revised"] = datetime.now().isoformat(timespec="seconds")
         f.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
         return {"ok": True, "manuscript_path": manuscript_path, "section": str(section_id),
                 "word_count": stats.get("word_count"),
@@ -493,6 +550,18 @@ def _merged_registry(ws: Path, new: dict[str, dict]) -> dict[str, dict]:
         out = json.loads(f.read_text(encoding="utf-8"))
     out.update(new)
     return out
+
+
+def _supersede_open_items(ws: Path, ref: str, keep_ids: set[str]) -> None:
+    """把某节的 open 判断项标 superseded（修订后旧文本的条目失效；keep_ids 留给新条目）。"""
+    f = ws / "judgment_queue.json"
+    if not f.exists():
+        return
+    data = json.loads(f.read_text(encoding="utf-8"))
+    for d in data.get("items", []):
+        if d.get("ref") == ref and d.get("status") == "open" and d.get("id") not in keep_ids:
+            d["status"] = "superseded"
+    f.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 # ───────────────────────── 判断队列：消费半边（呈人→处置）─────────────────────────

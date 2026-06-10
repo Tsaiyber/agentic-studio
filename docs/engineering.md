@@ -333,5 +333,51 @@ SessionSpec:
 ### 13.9 已知边界（诚实记录）
 - 每个新能力的**安全中介要逐能力建**（MetricStore 模式可照搬，但无法自动生成）。
 - 长任务无后台 job 形态（会话同步流式；Mirage jobs 可后接）。
-- 判断队列条目较多时（如 19 项）呈报体验可再做分组/聚合；deepseek 对 dict 参数偶有格式偏差，
-  靠校验错误信息自纠（已实测可收敛）。
+- 判断队列条目较多时呈报体验可再做分组/聚合（§13.10 修复环已大幅降噪：19→1-2 项）；
+  deepseek 对 dict 参数偶有格式偏差，靠校验错误信息自纠（已实测可收敛）。
+
+### 13.10 第二遍修复（深度评审后全量整改，2026-06-10）
+
+对 §13 形态做了一轮找茬式评审（A 真 bug / B 安全 / C 边角 / D 架构），除 D16 外全部修复并验证：
+
+**开闭环补全（D15，控制论收口）**：`write_section` 增**确定性自纠环**——compose/expand 后跑
+cite_check + number_check，违例则一次定向修复（`prompts/repair_sys.md`）→ **复检**，修不好才
+升级入队。安全性质：传感器确定性 ⇒ 修复骗不过复检（LLM verifier 的结论仍保持开环→呈人，防
+Goodhart）。层级：内环=确定性传感器+有界修复+复检（自动）；中环=LLM 传感器（只检测）；外环=人
+（队列→revise）。**实测**：队列从 19 项降到 1-2 项（剩 verifier 矛盾与字数 gap，全是该人看的）。
+
+**A 真 bug**：① closers 改持引用（原构造时拷贝，运行中途注册的 MetricStore 关闭器全丢）；
+② gw_generate 幂等改读 brief_state.json（plugin+归一化 scope 相等才命中；原内存签名跨 plugin
+会把 B 的稿件当 A 的返回，且跨进程无效）；③ generate/revise 加 per-workspace 锁（防同轮并发
+工具调用交错写产物）；④ 单节故障降级：`_gather` 广义兜底（数据源异常→该节缺口）、`work()`
+整体兜底（LLM 故障→error 节+入队，整篇照常）、MetricStore 断线自动重连（互斥单飞）；
+⑤ revise 校验 plugin↔state 一致 + scope 重建复用 validate_scope（删启发式）；⑥ revise 后该节
+旧 open 判断项自动 superseded（指向已替换文本的条目失效，同 id 复现会盖回 open）。
+
+**B 安全/一致性**：/skills、/corpus 按挂载点强制只读（Mirage `(resource, MountMode.READ)`）——
+原实现 docstring 写只读、实际可写，等于把 SKILL.md（policy）暴露成自我修改注入面。
+**实测**：会话内 edit/write /skills/... 不落盘。psycopg3 线程模型（threadsafety=2、内部锁、
+并行节 DB 串行化）写进 docstring。
+
+**C 边角**：空列表 scope 参数回退默认（防 [] 静默全缺口稿）；plugin 元数据与数据源懒加载分离
+（查 schema/列 plugin 不再要求 DSN 可连）；number_check **单位感知**（短整数带量纲单位照核，
+"增加21万亩"不再漏）；style.md 时间锚点改条件式（证据无 2019 不再诱导"三调"误标）；覆盖已有
+稿件时提示原范围；`_gather` 按证据 id 去重（years 夹成同年的重复规格）。
+
+**D17 溯源（轻量，按用户要求不复杂化）**：brief_state.run = {model, prompts_fingerprint
+（prompts/*.md 内容 crc32）, started, finished, parallel}；revise 盖 revised 时间戳。
+
+**D18 分层归位**：会话装配移回 `session/build.py::build_chat_session`（SqliteSaver 构造下沉
+`infra/deepagents_engine.make_sqlite_checkpointer`）；workflows/chat_runtime 只留工具工厂
+（`build_capability_tools`）与裸调试外壳。
+
+**D20 回包分模式**：VFS 外壳 full_body=False——generate 返回摘要+“先 read_file 再汇报”硬指引
+（不整篇回灌上下文）；裸外壳保持全文回包（无文件工具，那是它唯一的 grounding 通道）。
+**实测**：会话 agent 先读 /manuscript.md 再汇报，数字全部对上真库。
+
+**D19 回归网**：tests/test_run_brief.py 编排级测试（假 provider+假模型，零网络）：端到端产物
+/溯源/跳过/缺口、数据源故障降级、LLM 故障降级、修复环修好不入队、修不好升级入队、revise
+supersede、错 plugin 拒绝。共 34 例全过。
+
+**D16（corpus provider）不在本批**：与 fulltext/公式路线（已 defer）绑定，EvidenceProvider
+插槽已就位，单独立项。

@@ -22,10 +22,14 @@ _CITE = re.compile(r"\[([0-9A-Za-z_]+)\]")
 _SENT = re.compile(r"[^。！？\n]+")
 _DIGIT = re.compile(r"\d")
 _NUM_TOKEN = re.compile(r"\d+(?:\.\d+)?")
+# 量纲单位：短整数（<3位）通常是枚举噪声（"21个市州"），但跟着量纲单位（面积/比例/金额）
+# 就是载荷数字（"增加21万亩"），不论位数都核。计数单位（个/座/类）刻意不收——枚举常见且低害。
+_UNITS = ("万亩", "公顷", "平方公里", "亩", "万元", "亿元", "%", "％")
 MAX_VERIFY = 5  # 每节最多核对的载荷论断数（控成本）
 MAX_NUM_ITEMS = 8  # 每节最多入队的 ungrounded_number 条目（防刷屏）
 
 MAX_EXPAND = 3
+MAX_REPAIR = 1  # 确定性违例的定向修复轮数（内环自纠；修不好才升级入队）
 TOL = 0.15  # 字数容差："差不多就行"
 
 
@@ -50,7 +54,7 @@ def number_check(text: str, evidence_texts: list[str]) -> list[tuple[str, str]]:
 
     比 LLM verifier 更强的子集检查（零成本、100% 覆盖数字）：扩写改坏、
     四舍五入、自行计算、年份误标全在此被抓。返回 [(数字token, 所在句)]。
-    - 跳过短整数（<3 位且无小数点）：枚举/序数噪声（如"21 个市州"）。
+    - 短整数（<3 位且无小数点）默认跳过（枚举噪声），**但带量纲单位的照核**（"21万亩"）。
     - 引用标记 [id]（可含数字）先剥掉再查。
     - 容差：字符串相等 或 数值相等（1.20 vs 1.2）。
     """
@@ -67,8 +71,11 @@ def number_check(text: str, evidence_texts: list[str]) -> list[tuple[str, str]]:
     seen: set[str] = set()
     for sent in _SENT.findall(text or ""):
         plain = _CITE.sub("", sent)
-        for tok in _NUM_TOKEN.findall(plain):
-            if "." not in tok and len(tok) < 3:
+        for m in _NUM_TOKEN.finditer(plain):
+            tok = m.group(0)
+            load_bearing = ("." in tok or len(tok) >= 3
+                            or plain[m.end():m.end() + 4].startswith(_UNITS))
+            if not load_bearing:
                 continue
             if tok in ev_tokens or tok in seen:
                 continue
@@ -125,6 +132,37 @@ def expand_section(
     return getattr(model.invoke([("system", sys), ("human", user)]), "content", "").strip()
 
 
+def repair_section(
+    model: Any,
+    ev_block: str,
+    text: str,
+    dangling: list[str],
+    ungrounded: list[tuple[str, str]],
+    lang: str,
+    style: str = "",
+) -> str:
+    """确定性违例的定向修复（内环自纠）：只修列出的违例处，修完由调用方**复检**。
+
+    安全性质：传感器（cite_check/number_check）是确定性的，修复结果骗不过复检——
+    这是它可以自动闭环、而 LLM verifier 的结论不能自动闭环的根本区别。
+    """
+    sys = prompts.render("repair_sys", lang=lang)
+    if style:
+        sys += f"\n\n【文风指南（须遵循）】\n{style}"
+    issues = []
+    if ungrounded:
+        issues.append("未着地数字（不在证据中）：\n" + "\n".join(
+            f"- {tok}（出处句：{sent[:50]}）" for tok, sent in ungrounded
+        ))
+    if dangling:
+        issues.append("悬空引用（不在证据集）：" + "、".join(f"[{d}]" for d in dangling))
+    user = (
+        f"【证据】(数字与 id 一律以此为准)\n{ev_block}\n\n"
+        f"【当前正文】\n{text}\n\n【确定性核查违例】\n" + "\n".join(issues)
+    )
+    return getattr(model.invoke([("system", sys), ("human", user)]), "content", "").strip()
+
+
 def write_section(
     section: dict,
     evidence: list[dict],
@@ -133,12 +171,12 @@ def write_section(
     lang: str = "中文",
     style: str = "",  # 文风指南（plugin 供，policy 外置）；附加进 compose/expand 系统提示
     max_expand: int = MAX_EXPAND,
+    max_repair: int = MAX_REPAIR,  # 确定性违例（cite/number）的定向修复轮数（内环自纠）
     verifier: Any = None,  # 有 .verify(claim, source)→(verdict,reason) 则 in-loop 保真（§8）
     on_event: Callable[[str, Any], None] | None = None,
 ) -> tuple[str, list[JudgmentItem], dict]:
-    """写一节：compose → measure→expand（到≈目标）→ cite-check → 产判断条目。
-
-    返回 (正文, 判断队列条目, 统计)。
+    """写一节：compose → 字数环（measure→expand）→ **自纠环**（cite/number 违例→定向修复→复检）
+    → 残留违例 + verifier 结论入判断队列。返回 (正文, 判断队列条目, 统计)。
     """
     model = get_chat_model(model_spec, temperature=0.4)
     valid_ids = [e["id"] for e in evidence]
@@ -160,9 +198,25 @@ def write_section(
             on_event("expand", {"section": sid, "wc": wc, "target": target})
         text = expand_section(model, ev, text, wc, target, lang, style)
 
-    # ── 确定性自检 → 判断队列条目 ──
-    items: list[JudgmentItem] = []
+    # ── 确定性自纠环（内环闭环，§8 微观自纠）：cite/number 违例 → 定向修复 → **复检** ──
+    # 传感器是确定性的（修复结果骗不过复检），所以可以自动闭环；修不好的才升级入队呈人。
+    ev_texts = [e.get("text", "") for e in evidence]
+    repair_rounds = 0
     cc = cite_check(text, valid_ids)
+    ungrounded = number_check(text, ev_texts)
+    for _ in range(max_repair):
+        if not cc["dangling"] and not ungrounded:
+            break
+        if on_event:
+            on_event("repair", {"section": sid, "dangling": cc["dangling"],
+                                "ungrounded": [t for t, _ in ungrounded]})
+        text = repair_section(model, ev, text, cc["dangling"], ungrounded, lang, style)
+        repair_rounds += 1
+        cc = cite_check(text, valid_ids)
+        ungrounded = number_check(text, ev_texts)
+
+    # ── 确定性自检 → 判断队列条目（仅修复后仍存活的违例）──
+    items: list[JudgmentItem] = []
     for d in cc["dangling"]:
         items.append(JudgmentItem.make(
             "dangling_cite", sid, f"引用了证据集外的 [{d}]", "核对来源或删除该引用",
@@ -181,8 +235,7 @@ def write_section(
             "gap", sid, f"字数不足 {wc}/{target}（已扩 {max_expand} 轮）", "补研究或人工补写",
         ))
 
-    # 确定性数字护栏：正文数字必须逐字见于本节证据（抓编造/改写/四舍五入/年份误标）
-    ungrounded = number_check(text, [e.get("text", "") for e in evidence])
+    # 数字护栏（修复后残留）：正文数字必须逐字见于本节证据（编造/改写/四舍五入/年份误标）
     for tok, sent in ungrounded[:MAX_NUM_ITEMS]:
         items.append(JudgmentItem.make(
             "ungrounded_number", sid,
@@ -215,7 +268,7 @@ def write_section(
             if on_event:
                 on_event("verify", {"section": sid, "verdict": verdict, "claim": claim[:28]})
     stats = {"word_count": wc, "target": target, "verified": verified,
-             "ungrounded_numbers": len(ungrounded), **cc}
+             "ungrounded_numbers": len(ungrounded), "repair_rounds": repair_rounds, **cc}
     if on_event:
         on_event("done", {"section": sid, "wc": wc, "dangling": cc["dangling"],
                           "items": len(items)})

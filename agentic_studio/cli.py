@@ -229,7 +229,7 @@ def write(
     load_dotenv()
     _require_model_key(model)
 
-    from agentic_studio.workflows.chat_runtime import build_chat_session
+    from agentic_studio.session import build_chat_session
 
     base = os.environ.get("AS_WORKSPACE_ROOT") or str(Path.cwd() / ".workspaces")
     ws = workspace or str(Path(base) / f"write-{session}")

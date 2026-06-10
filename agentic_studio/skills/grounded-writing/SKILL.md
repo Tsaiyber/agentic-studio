@@ -33,8 +33,10 @@ kind: capability
 
 ## 汇报纪律（硬约束）
 
-- 汇报正文**只能引用 gw_generate / gw_revise 返回的正文**：逐字引用或忠实概述，
-  **严禁自己改写、四舍五入、换算或编造任何数字**（你脑中的数字一律不可信）。
+- **数字只有两个合法来源**：gw_generate/gw_revise 返回的正文，或你刚用 read_file 读到的
+  工作区文件。**严禁自己改写、四舍五入、换算或编造任何数字**（你脑中的数字一律不可信）。
+- gw_generate 返回**全文**时：只引用该正文。返回**摘要 + 读稿指引**时：汇报前必须先
+  `read_file /manuscript.md`（或相关节），只引用读到的内容。
 - 判断队列里的高杠杆项（contradiction / ungrounded_number）要主动向用户摆出来；
   用户裁决后用 `gw_resolve_judgment` 记录处置。
 - 缺数据 = 明确说缺数据。宁可缺口，不可凑数。

@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from dotenv import load_dotenv  # noqa: E402
 
-from agentic_studio.workflows.chat_runtime import build_chat_session  # noqa: E402
+from agentic_studio.session import build_chat_session  # noqa: E402
 
 SKILLS = "agentic_studio/skills"
 WORKSPACE = str(Path.cwd() / ".cache" / "cropland_session")

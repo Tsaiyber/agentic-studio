@@ -4,7 +4,13 @@
 本层可依赖 infra（选具体引擎），但对外返回 SessionEngine Protocol，业务侧只认抽象。
 """
 
-from agentic_studio.session.build import DEFAULT_MODEL, build_session
+from agentic_studio.session.build import DEFAULT_MODEL, build_chat_session, build_session
 from agentic_studio.session.runner import build_workflow_session, deepresearch_opening
 
-__all__ = ["build_session", "DEFAULT_MODEL", "build_workflow_session", "deepresearch_opening"]
+__all__ = [
+    "build_session",
+    "build_chat_session",
+    "DEFAULT_MODEL",
+    "build_workflow_session",
+    "deepresearch_opening",
+]

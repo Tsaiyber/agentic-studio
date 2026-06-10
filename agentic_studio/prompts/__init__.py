@@ -28,3 +28,13 @@ def load(name: str) -> str:
 def render(name: str, **vars: object) -> str:
     """加载并替换 $var。缺变量直接 KeyError（提示模板是契约，不静默放过）。"""
     return Template(load(name)).substitute(**{k: str(v) for k, v in vars.items()})
+
+
+def fingerprint() -> str:
+    """全部提示模板的内容指纹（crc32，8 位 hex）——进产物溯源元数据，提示一变指纹即变。"""
+    import zlib
+
+    crc = 0
+    for f in sorted(_DIR.glob("*.md")):
+        crc = zlib.crc32(f.name.encode() + f.read_bytes(), crc)
+    return f"{crc:08x}"

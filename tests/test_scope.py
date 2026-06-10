@@ -57,6 +57,12 @@ def test_unknown_param_rejected():
         validate_scope(PLUGIN, {"quarter": "Q1"}, VALIDATORS)  # 别的领域的维度 → 拒绝
 
 
+def test_empty_list_falls_back_to_default():
+    # 空列表视同"未提供"→ 回退默认（防 [] 静默生成全缺口稿）
+    s = validate_scope(PLUGIN, {"regions": []}, VALIDATORS)
+    assert s["regions"] == ["甲省"]
+
+
 def test_check_validator_runs_per_element():
     with pytest.raises(ValueError, match="丙县"):
         validate_scope(PLUGIN, {"regions": ["甲省", "丙县"]}, VALIDATORS)

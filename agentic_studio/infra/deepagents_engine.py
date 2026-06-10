@@ -24,6 +24,23 @@ from agentic_studio.infra.resources import DbHandle, mounts_for
 from agentic_studio.infra.session import SessionEvent
 
 
+def make_sqlite_checkpointer(workspace_root: str) -> Any:
+    """持久线程态：SqliteSaver 落 `<workspace>/.thread.sqlite`（同 thread_id 跨进程续跑）。
+
+    底层 sqlite 连接由 DeepAgentsSession.close() 统一关闭（checkpointer.conn）。
+    langgraph 依赖只出现在 infra（架构 §2.5 支线 E）。
+    """
+    import sqlite3
+
+    from langgraph.checkpoint.sqlite import SqliteSaver
+
+    Path(workspace_root).mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(
+        str(Path(workspace_root) / ".thread.sqlite"), check_same_thread=False
+    )
+    return SqliteSaver(conn)
+
+
 def _text_of(content: Any) -> str:
     """从 LangChain 消息 content 取纯文本（str 或 Anthropic content-block 列表）。"""
     if isinstance(content, str):
@@ -63,16 +80,18 @@ class DeepAgentsSession:
         Path(workspace_root).mkdir(parents=True, exist_ok=True)
         self._root = workspace_root
         self._db_registry = db_registry or []
-        self._closers = list(closers or [])
+        # 持引用而非拷贝：工具工厂会在会话运行中途 append 关闭器（如 plugin 首次取数时
+        # 才建的 MetricStore.close）——拷贝会把这些晚注册的关闭器漏掉。
+        self._closers: list[Callable[[], None]] = closers if closers is not None else []
         # 一 session 一 Workspace = 隔离 VFS。EXEC 以支持 grep/glob/bash（经 ws.execute）。
         # 挂在 "/"：deepagents 文件工具按根路径写（如 /notes.md），须与挂载点对齐。
         # db_registry：把多个 Postgres 各挂为只读 /db/<alias>（结构/抽样走文件视图）。
         resources: dict[str, Any] = {"/": DiskResource(root=workspace_root)}
         resources.update(mounts_for(self._db_registry))
-        # 只读挂载 skill 源目录（如 /skills → 仓库内 agentic_studio/skills/），供 SkillsMiddleware
-        # 扫描子目录的 SKILL.md（§14.1）。skill 源路径同时进 create_deep_agent(skills=...)。
+        # skill/语料源目录（如 /skills、/corpus）**强制只读**（Mirage 按挂载点模式元组）：
+        # 这些是仓库/用户资料，且 SKILL.md 是 agent 的 policy——可写=自我修改 policy 的注入面。
         for _vfs, _host in (skills_mounts or {}).items():
-            resources[_vfs] = DiskResource(root=_host)
+            resources[_vfs] = (DiskResource(root=_host), MountMode.READ)
         self._ws = Workspace(
             resources=resources,
             mode=mount_mode,

@@ -41,6 +41,12 @@ def test_number_check_skips_short_enums_and_cite_ids():
     assert number_check("覆盖21个市州 [SLOPE_15_25_AREA]，3类齐全。", EV) == []
 
 
+def test_number_check_unit_aware_short_int():
+    # 短整数 + 量纲单位（面积/比例）= 载荷数字，不论位数都核
+    assert [t for t, _ in number_check("净增加21万亩。", EV)] == ["21"]
+    assert [t for t, _ in number_check("水田占55%。", EV)] == ["55"]
+
+
 def test_number_check_catches_out_of_scope_year():
     bad = number_check("自三调（2019年）以来持续增加。", EV)  # 证据只有 2020-2023
     assert [t for t, _ in bad] == ["2019"]
