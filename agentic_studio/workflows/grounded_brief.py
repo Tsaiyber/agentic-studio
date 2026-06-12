@@ -306,10 +306,7 @@ def _render_artifacts(
 def _artifacts_note(caps: list[str]) -> str:
     if not caps:
         return ""
-    return (
-        "\n【本节末尾将自动附确定性图表（数据直出）：" + "；".join(caps)
-        + "。行文可用「下图」「下表」自然衔接，不要复述图表全部数据，更不要自行编表画图。】"
-    )
+    return "\n" + prompts.render("artifacts_note", captions="；".join(caps))
 
 
 # ───────────────────────── 产物落盘 ─────────────────────────
@@ -430,7 +427,7 @@ def run_brief(
                     gap = sec.get("data_gap") or "；".join(warns) or "本节暂无可用数据证据"
                     return {
                         "id": sid, "heading": heading,
-                        "text": f"（数据缺口：{gap}。本节待补数据后撰写。）", "status": "gap",
+                        "text": prompts.render("gap_note", gap=gap), "status": "gap",
                         "items": [JudgmentItem.make("gap", sid, gap, "补数据源或人工撰写")],
                         "evidence": [], "warns": warns,
                     }
@@ -585,7 +582,8 @@ def revise_section(
         art_md, art_caps, art_fails = _render_artifacts(leaf, pset, scope, ws)
         section_dict = {
             "id": leaf.get("id"), "title": leaf.get("title", ""),
-            "content": f"{note}\n【修订指令（须满足）】{instruction}" + _artifacts_note(art_caps),
+            "content": (f"{note}\n" + prompts.render("revise_note", instruction=instruction)
+                        + _artifacts_note(art_caps)),
             "key_question": leaf.get("key_question", ""),
             "word_count": leaf.get("target_words") or 0,
         }
