@@ -32,6 +32,7 @@ from agentic_studio import prompts
 from agentic_studio.core.judgment import JudgmentItem
 from agentic_studio.infra.data import ProviderSet, build_provider_set
 from agentic_studio.infra.writing import write_section
+from agentic_studio.infra.writing.artifacts import FIG_TOKEN, TAB_TOKEN, number_artifacts
 from agentic_studio.infra.writing.assemble import assemble
 
 _REF = re.compile(r"^\$([A-Za-z_][A-Za-z0-9_]*)$")
@@ -203,6 +204,14 @@ def lint_plugin(plugin: dict, pset: ProviderSet) -> list[str]:
     """载入时静态校验 plugin：kind 已注册、规格合法、$引用已声明。配置错误 fail-fast。"""
     schema = (plugin["outline"].get("scope") or {}).get("params") or {}
     problems: list[str] = []
+
+    def check_refs(sid: str, spec: dict) -> None:
+        for v in spec.values():
+            if isinstance(v, str):
+                m = _REF.match(v.strip())
+                if m and m.group(1) not in schema:
+                    problems.append(f"节 {sid}：$引用了未声明的 scope 参数 {v}")
+
     for leaf in _leaves(plugin["outline"]):
         sid = leaf.get("id", "?")
         for spec in leaf.get("evidence") or []:
@@ -214,11 +223,18 @@ def lint_plugin(plugin: dict, pset: ProviderSet) -> list[str]:
             err = prov.lint(spec)
             if err:
                 problems.append(f"节 {sid}：{err}")
-            for v in spec.values():
-                if isinstance(v, str):
-                    m = _REF.match(v.strip())
-                    if m and m.group(1) not in schema:
-                        problems.append(f"节 {sid}：$引用了未声明的 scope 参数 {v}")
+            check_refs(sid, spec)
+        for key in ("figures", "tables"):
+            for spec in leaf.get(key) or []:
+                kind = spec.get("kind")
+                renderer = pset.renderers.get(kind)
+                if renderer is None:
+                    problems.append(f"节 {sid}：未注册的图表 kind {kind!r}（datasource 未提供）")
+                    continue
+                err = renderer.lint(spec)
+                if err:
+                    problems.append(f"节 {sid}：{err}")
+                check_refs(sid, spec)
     return problems
 
 
@@ -251,6 +267,49 @@ def _gather(
                     seen_ids.add(e["id"])
                     evs.append(e)
     return evs
+
+
+def _render_artifacts(
+    section: dict, pset: ProviderSet, scope: dict, ws: Path
+) -> tuple[str, list[str], list[str]]:
+    """渲染本节声明的确定性图表（**不经 LLM**，数字构造即有据）。
+
+    返回 (markdown块, 标题列表, 失败列表)。单个图表失败只记失败、不毁节。
+    """
+    blocks: list[str] = []
+    caps: list[str] = []
+    fails: list[str] = []
+    idx = 0
+    for key in ("figures", "tables"):
+        for raw in section.get(key) or []:
+            kind = raw.get("kind")
+            renderer = pset.renderers.get(kind)
+            if renderer is None:
+                fails.append(f"未注册的图表 kind {kind!r}")
+                continue
+            bound = _bind_spec(raw, scope)
+            if bound is None:
+                continue  # scope 门控关掉
+            idx += 1
+            try:
+                out = renderer.render(bound, ws=ws, sid=str(section.get("id", "?")), idx=idx)
+            except Exception as e:  # noqa: BLE001 —— 图表失败不毁节
+                fails.append(f"{kind}: {type(e).__name__}: {e}")
+                continue
+            if out:
+                md, cap = out
+                blocks.append(md)
+                caps.append(cap)
+    return "\n\n".join(blocks), caps, fails
+
+
+def _artifacts_note(caps: list[str]) -> str:
+    if not caps:
+        return ""
+    return (
+        "\n【本节末尾将自动附确定性图表（数据直出）：" + "；".join(caps)
+        + "。行文可用「下图」「下表」自然衔接，不要复述图表全部数据，更不要自行编表画图。】"
+    )
 
 
 # ───────────────────────── 产物落盘 ─────────────────────────
@@ -302,6 +361,8 @@ def _assemble_and_write(
     )
     title = plugin["outline"].get("title", "简报")
     manuscript = f"# {title}\n\n_（范围：{label}）_\n\n{body}\n\n{refs}\n"
+    # [[图]]/[[表]] 占位 → 图1/表1…（state 里保留占位，重装配/修订时编号始终全局一致）
+    manuscript = number_artifacts(manuscript)
     (ws / "manuscript.md").write_text(manuscript, encoding="utf-8")
     return str(ws / "manuscript.md")
 
@@ -374,8 +435,10 @@ def run_brief(
                         "evidence": [], "warns": warns,
                     }
 
+                # 确定性图表（先渲染：把"将附哪些图表"告知撰写，便于「下图/下表」衔接）
+                art_md, art_caps, art_fails = _render_artifacts(sec, pset, scope, ws)
                 section_dict = {
-                    "id": sid, "title": title, "content": note,
+                    "id": sid, "title": title, "content": note + _artifacts_note(art_caps),
                     "key_question": sec.get("key_question", ""),
                     "word_count": sec.get("target_words") or 0,
                 }
@@ -386,10 +449,19 @@ def run_brief(
                         f"W:{t}", {"id": sid, **(a if isinstance(a, dict) else {})}
                     ),
                 )
+                # 占位 token 只能由 renderer 产生：剥掉模型正文里的杂散 token 再拼接
+                text = text.replace(FIG_TOKEN, "图").replace(TAB_TOKEN, "表")
+                if art_md:
+                    text = f"{text}\n\n{art_md}"
+                for fmsg in art_fails:
+                    items.append(JudgmentItem.make(
+                        "format", sid, f"图表渲染失败：{fmsg}", "检查 outline 图表声明/数据/依赖",
+                    ))
                 emit("section_done", {"id": sid, "wc": stats.get("word_count"),
                                       "dangling": stats.get("dangling"),
                                       "ungrounded": stats.get("ungrounded_numbers"),
-                                      "repairs": stats.get("repair_rounds")})
+                                      "repairs": stats.get("repair_rounds"),
+                                      "artifacts": len(art_caps)})
                 return {"id": sid, "heading": heading, "text": text, "status": "ok",
                         "items": items, "evidence": evidence, "warns": warns}
             except Exception as exc:  # noqa: BLE001 —— 单节失败（LLM 限流/网络等）不炸全篇
@@ -510,9 +582,10 @@ def revise_section(
             return {"ok": False, "message": f"该节在当前 scope 下无证据（{why}），无法重写"}
 
         note = prompts.render("scope_note", label=label)
+        art_md, art_caps, art_fails = _render_artifacts(leaf, pset, scope, ws)
         section_dict = {
             "id": leaf.get("id"), "title": leaf.get("title", ""),
-            "content": f"{note}\n【修订指令（须满足）】{instruction}",
+            "content": f"{note}\n【修订指令（须满足）】{instruction}" + _artifacts_note(art_caps),
             "key_question": leaf.get("key_question", ""),
             "word_count": leaf.get("target_words") or 0,
         }
@@ -521,6 +594,14 @@ def revise_section(
             lang=plugin["outline"].get("language", "中文"),
             style=plugin["style"], verifier=verifier,
         )
+        text = text.replace(FIG_TOKEN, "图").replace(TAB_TOKEN, "表")
+        if art_md:
+            text = f"{text}\n\n{art_md}"
+        for fmsg in art_fails:
+            items.append(JudgmentItem.make(
+                "format", str(section_id), f"图表渲染失败：{fmsg}",
+                "检查 outline 图表声明/数据/依赖",
+            ))
         target["text"], target["status"] = text, "ok"
 
         registry = {e["id"]: e for e in evidence}
@@ -537,7 +618,9 @@ def revise_section(
         return {"ok": True, "manuscript_path": manuscript_path, "section": str(section_id),
                 "word_count": stats.get("word_count"),
                 "ungrounded_numbers": stats.get("ungrounded_numbers"),
-                "judgment_items": len(items), "text": text}
+                "judgment_items": len(items),
+                # 对话展示用：占位 token 去编号化（全局编号只在装配后的 manuscript 里）
+                "text": text.replace(FIG_TOKEN, "图").replace(TAB_TOKEN, "表")}
     finally:
         if own_pset:
             pset.close()

@@ -8,6 +8,10 @@
 #   值写 "$参数名" = 绑定 scope（列表值按 provider 的 fanout 键展开，如多地区对比）；
 #   when: "$参数名" = 该条规格由 scope 开关门控。
 # 指标 code 全部来自库内 meta 白名单（MetricStore 校验 + 载入时 lint），agent 不写 SQL。
+#
+# figures/tables：每节声明的**确定性图表**（kind 由 datasource 的 renderer 提供：
+#   line_chart / bar_chart / series_table / by_region_table）。数据直出、不经 LLM——
+#   图表数字构造即有据；编号在装配时全文统一（图1/表1…）。图需要 viz extra（matplotlib）。
 
 title: 耕地时空演变简报
 language: 中文
@@ -40,6 +44,10 @@ sections:
         evidence:
           - {kind: series, code: FARMLAND_AREA, region: $regions, years: $years}
           - {kind: series, code: FARMLAND_AREA_CHANGE, region: $regions, years: $years}
+        figures:
+          - {kind: line_chart, code: FARMLAND_AREA, region: $regions, years: $years, caption: 耕地总面积历年变化}
+        tables:
+          - {kind: series_table, codes: [FARMLAND_AREA, FARMLAND_AREA_CHANGE], region: $regions, years: $years, caption: 耕地面积与年度净变化历年}
       - id: "1.2"
         title: 耕地二级类变化
         key_question: 水田、水浇地、旱地三类历年各自如何变化？
@@ -48,6 +56,10 @@ sections:
           - {kind: series, code: PADDY_FIELD_AREA, region: $regions, years: $years}
           - {kind: series, code: IRRIGATED_LAND_AREA, region: $regions, years: $years}
           - {kind: series, code: DRY_LAND_AREA, region: $regions, years: $years}
+        figures:
+          - {kind: line_chart, codes: [PADDY_FIELD_AREA, IRRIGATED_LAND_AREA, DRY_LAND_AREA], region: $regions, years: $years, caption: 耕地二级类面积历年变化}
+        tables:
+          - {kind: series_table, codes: [PADDY_FIELD_AREA, IRRIGATED_LAND_AREA, DRY_LAND_AREA], region: $regions, years: $years, caption: 耕地二级类面积历年}
       - id: "1.3"
         title: 分区耕地情况
         key_question: 下级各区域耕地面积分布与净增减格局如何？
@@ -56,6 +68,10 @@ sections:
         evidence:
           - {kind: by_region, code: FARMLAND_AREA, year: 2024, parent: $regions, years: $years, when: $breakdown}
           - {kind: by_region, code: FARMLAND_AREA, year: 2019, parent: $regions, years: $years, when: $breakdown}
+        figures:
+          - {kind: bar_chart, code: FARMLAND_AREA, parent: $regions, years: $years, top: 21, when: $breakdown, caption: 各市（州）耕地面积对比}
+        tables:
+          - {kind: by_region_table, code: FARMLAND_AREA, parent: $regions, years: $years, top: 21, when: $breakdown, caption: 各市（州）耕地面积及变化}
 
   - id: "2"
     title: 人均耕地变化
@@ -83,6 +99,9 @@ sections:
           - {kind: series, code: OUTFLOW_TO_FOREST, region: $regions, years: $years}
           - {kind: series, code: OUTFLOW_TO_GRASSLAND, region: $regions, years: $years}
           - {kind: series, code: OUTFLOW_TO_CONSTRUCTION, region: $regions, years: $years}
+        tables:
+          - {kind: series_table, codes: [INFLOW_FROM_GARDEN, INFLOW_FROM_FOREST, INFLOW_FROM_GRASSLAND, INFLOW_FROM_CONSTRUCTION], region: $regions, years: $years, caption: 各地类流入耕地面积历年}
+          - {kind: series_table, codes: [OUTFLOW_TO_GARDEN, OUTFLOW_TO_FOREST, OUTFLOW_TO_GRASSLAND, OUTFLOW_TO_CONSTRUCTION], region: $regions, years: $years, caption: 耕地流出至各地类面积历年}
 
   - id: "4"
     title: 耕地空间格局变化
@@ -94,6 +113,8 @@ sections:
         evidence:
           - {kind: series, code: FARMLAND_FRAGMENTATION, region: $regions, years: $years}
           - {kind: series, code: FARMLAND_FRAGMENTATION_CHANGE, region: $regions, years: $years}
+        figures:
+          - {kind: line_chart, code: FARMLAND_FRAGMENTATION, region: $regions, years: $years, caption: 耕地破碎度历年变化}
       - id: "4.2"
         title: 耕地坡度变化
         key_question: 各坡度等级（≤2°/2-6°/6-15°/15-25°/>25°）耕地面积如何变化？
@@ -104,6 +125,10 @@ sections:
           - {kind: series, code: SLOPE_6_15_AREA, region: $regions, years: $years}
           - {kind: series, code: SLOPE_15_25_AREA, region: $regions, years: $years}
           - {kind: series, code: SLOPE_25_PLUS_AREA, region: $regions, years: $years}
+        figures:
+          - {kind: line_chart, codes: [SLOPE_0_2_AREA, SLOPE_2_6_AREA, SLOPE_6_15_AREA, SLOPE_15_25_AREA, SLOPE_25_PLUS_AREA], region: $regions, years: $years, caption: 各坡度等级耕地面积历年变化}
+        tables:
+          - {kind: series_table, codes: [SLOPE_0_2_AREA, SLOPE_2_6_AREA, SLOPE_6_15_AREA, SLOPE_15_25_AREA, SLOPE_25_PLUS_AREA], region: $regions, years: $years, caption: 各坡度等级耕地面积历年}
 
   - id: "5"
     title: 耕地生态格局变化
@@ -124,6 +149,8 @@ sections:
         evidence:
           - {kind: series, code: STABLE_FARMLAND_AREA, region: $regions, years: $years}
           - {kind: series, code: UNSTABLE_FARMLAND_AREA, region: $regions, years: $years}
+        figures:
+          - {kind: line_chart, codes: [STABLE_FARMLAND_AREA, UNSTABLE_FARMLAND_AREA], region: $regions, years: $years, caption: 稳定与不稳定耕地面积历年变化}
 
   - id: "6"
     title: 耕地变化原因分析

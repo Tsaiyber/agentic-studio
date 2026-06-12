@@ -43,9 +43,34 @@ class FBoom(FSeries):
         raise RuntimeError("db down")
 
 
+class FTab:
+    kind = "ftab"
+
+    def render(self, spec, *, ws, sid, idx):
+        from agentic_studio.infra.writing.artifacts import TAB_TOKEN, md_table
+
+        return f"**{TAB_TOKEN}：假表**\n\n" + md_table(["a"], [["1"]]), "假表"
+
+    def lint(self, spec):
+        return None
+
+
+class FFig:
+    kind = "ffig"
+
+    def render(self, spec, *, ws, sid, idx):
+        from agentic_studio.infra.writing.artifacts import FIG_TOKEN
+
+        return f"![假图](figures/x.png)\n\n*{FIG_TOKEN}：假图*", "假图"
+
+    def lint(self, spec):
+        return None
+
+
 def _pset() -> ProviderSet:
     return ProviderSet(
         providers={"fseries": FSeries(), "fempty": FEmpty(), "fboom": FBoom()},
+        renderers={"ftab": FTab(), "ffig": FFig()},
         validators={"region": lambda v: None if v in ("甲省", "乙市") else "未知地区"},
     )
 
@@ -91,6 +116,10 @@ sections:
         key_question: 怎么变？
         evidence:
           - {kind: fseries, code: X, region: $regions}
+        figures:
+          - {kind: ffig}
+        tables:
+          - {kind: ftab}
   - id: "2"
     title: 边角
     children:
@@ -132,6 +161,8 @@ def test_run_brief_end_to_end(plugin_dir, tmp_path, monkeypatch):
     assert "486.47万亩 [1]" in m              # 重编号 + 有据数字
     assert "缺人口数据" in m                  # 声明的 data_gap
     assert "取数失败 RuntimeError" in str(res["gaps"])  # 数据源故障降级为缺口，不炸全篇
+    # 确定性图表：入稿 + 装配时全局编号（图在前表在后）
+    assert "*图1：假图*" in m and "**表1：假表**" in m
 
     # 证据全文快照 + 溯源元数据
     manifest = json.loads((Path(ws) / "evidence" / "manifest.json").read_text(encoding="utf-8"))
@@ -142,6 +173,9 @@ def test_run_brief_end_to_end(plugin_dir, tmp_path, monkeypatch):
     assert re.fullmatch(r"[0-9a-f]{8}", run["prompts_fingerprint"])
     assert run["started"] <= run["finished"]
     assert state["scope"] == {"regions": ["乙市"], "sections": []}
+    # state 保留编号占位 token（重装配/修订时全局编号始终一致）
+    sec11 = next(s for s in state["sections"] if s["id"] == "1.1")
+    assert "[[图]]" in sec11["text"] and "[[表]]" in sec11["text"]
 
 
 def test_run_brief_section_llm_failure_degrades(plugin_dir, tmp_path, monkeypatch):

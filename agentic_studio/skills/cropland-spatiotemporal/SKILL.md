@@ -11,7 +11,9 @@ kind: grounded-write-plugin
 （`/skills/grounded-writing/SKILL.md`）。调用：`/grounded-writing @cropland-spatiotemporal <需求>`。
 
 ## 渐进式资源
-- 大纲 + 指标绑定 + **scope schema**：[`outline.yaml`](./outline.yaml)
+- 大纲 + 指标绑定 + **scope schema** + **图表声明**：[`outline.yaml`](./outline.yaml)
+  （每节 `figures:`/`tables:` 声明折线图/条形图/数据表——**确定性渲染、数据直出、不经模型**，
+  PNG 落工作区 `figures/`，编号装配时全文统一）
 - 文风（政务数据简报体）：[`style.md`](./style.md)
 - 数据源声明（安全中介，agent 不碰 SQL）：[`datasource.yaml`](./datasource.yaml)
 

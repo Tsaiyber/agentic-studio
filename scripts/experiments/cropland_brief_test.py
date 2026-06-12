@@ -1,7 +1,8 @@
 """端到端：耕地时空演变 plugin → grounded-write 简报（大纲 + scope schema + 安全取数）。
 
-跑法（需 DEEPSEEK_API_KEY、可达的 smart_cropland_analytics 库；DSN 经 env CROPLAND_DSN）：
-  PYTHONUTF8=1 uv run --extra pg python scripts/experiments/cropland_brief_test.py [scope_json]
+跑法（需 DEEPSEEK_API_KEY、可达的 smart_cropland_analytics 库；DSN 经 env CROPLAND_DSN；
+plugin 声明了图表 → 需要 viz extra）：
+  PYTHONUTF8=1 uv run --extra pg --extra viz python scripts/experiments/cropland_brief_test.py [scope_json]
 
 例：只写第4章、限定成都 2020-2023：
   ... cropland_brief_test.py '{"regions":["成都市"],"years":[2020,2023],"sections":["4"]}'

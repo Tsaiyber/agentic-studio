@@ -4,7 +4,7 @@
 产物落 VFS /manuscript.md、/evidence/，agent 经文件工具读产物再汇报（read-from-artifact）。
 命令执行（execute）已禁用（allow_exec=False，防经子进程绕过安全中介）。
 
-  PYTHONUTF8=1 uv run --extra pg python scripts/experiments/cropland_session_test.py
+  PYTHONUTF8=1 uv run --extra pg --extra viz python scripts/experiments/cropland_session_test.py
 （DSN 经 env CROPLAND_DSN，由 plugin 的 datasource.yaml 声明 dsn_env）
 """
 

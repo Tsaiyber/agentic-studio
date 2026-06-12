@@ -1,7 +1,7 @@
 """对话 demo（裸 langgraph 外壳）：/grounded-writing @plugin 意图 → scope → 执行 → 诚实无数据。
 
 会话**不绑定 plugin**：薄 runtime 系统提示 + list_skills/launch_skill + gw_* 能力工具。
-  PYTHONUTF8=1 uv run --extra pg python scripts/experiments/cropland_agent_test.py
+  PYTHONUTF8=1 uv run --extra pg --extra viz python scripts/experiments/cropland_agent_test.py
 （DSN 经 env CROPLAND_DSN，由 plugin 的 datasource.yaml 声明 dsn_env）
 """
 
