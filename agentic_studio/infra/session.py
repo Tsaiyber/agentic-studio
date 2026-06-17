@@ -53,6 +53,10 @@ class SessionEngine(Protocol):
         """投入一条用户消息，同步流式产出事件直到 agent_end。"""
         ...
 
+    def history(self) -> list[dict[str, str]]:
+        """本线程可见对话历史（供 UI 续跑恢复；实现可选，默认空列表）。"""
+        ...
+
     def snapshot(self, path: str) -> None:
         """把工作区 + 会话线程态序列化到 path（跨进程恢复）。"""
         ...
