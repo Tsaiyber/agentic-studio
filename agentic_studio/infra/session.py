@@ -24,6 +24,7 @@ EventType = Literal[
     "tool_end",
     "agent_end",
     "error",
+    "permission_request",  # 工具执行前请求人审；UI 回 permission_decision
 ]
 
 

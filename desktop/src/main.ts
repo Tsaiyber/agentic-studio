@@ -195,6 +195,9 @@ function handleEvent(ev: any): void {
       curTools.appendChild(chip);
       break;
     }
+    case "permission_request":
+      renderPermission(ev.data ?? {});
+      break;
     case "error":
       addMessage("error", ev.text);
       finishTurn();
@@ -204,6 +207,26 @@ function handleEvent(ev: any): void {
       loadFiles(""); // 回合结束，产物可能更新
       break;
   }
+}
+
+function renderPermission(data: any): void {
+  const wrap = document.createElement("div");
+  wrap.className = "msg perm";
+  wrap.innerHTML =
+    `<div>⚠️ 请求执行工具 <b>${data.tool_name ?? "?"}</b></div>` +
+    `<pre class="perm-args">${JSON.stringify(data.args ?? {})}</pre>` +
+    `<div class="perm-btns"><button class="ok">批准</button><button class="no">拒绝</button></div>`;
+  const decide = (approve: boolean) => {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "permission_decision", id: data.id, approve }));
+    }
+    const btns = wrap.querySelector(".perm-btns")!;
+    btns.textContent = approve ? "✓ 已批准" : "✕ 已拒绝";
+  };
+  wrap.querySelector(".ok")!.addEventListener("click", () => decide(true));
+  wrap.querySelector(".no")!.addEventListener("click", () => decide(false));
+  el("messages").appendChild(wrap);
+  el("messages").scrollTop = el("messages").scrollHeight;
 }
 
 function finishTurn(): void {
@@ -227,11 +250,13 @@ async function send(): Promise<void> {
   el<HTMLButtonElement>("send").disabled = true;
   try {
     const sock = await ensureWs(activeSid);
+    const gateOn = el<HTMLInputElement>("gate-toggle").checked;
     sock.send(
       JSON.stringify({
         text,
         model: el<HTMLSelectElement>("model-select").value,
         capabilities: Array.from(selectedCaps),
+        gated_tools: gateOn ? ["*"] : [],
       }),
     );
   } catch (e: any) {

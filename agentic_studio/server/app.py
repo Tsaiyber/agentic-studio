@@ -31,6 +31,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from agentic_studio.infra.session import SessionEvent
 from agentic_studio.session import build_chat_session
 
 # 文件树里不向前端暴露的内部产物。
@@ -263,56 +264,112 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
 
     @app.websocket("/sessions/{sid}/chat")
     async def chat(ws: WebSocket, sid: str) -> None:
+        """一连接多回合。出站走 `out` 队列由 pump 发；入站 recv 循环**不阻塞**，故工具人审的
+        decision 能在某回合运行中途到达（worker 线程阻塞等它），见 _run_turn。"""
         await ws.accept()
         loop = asyncio.get_running_loop()
+        out: asyncio.Queue = asyncio.Queue()       # 出站事件
+        pending: dict[str, dict] = {}              # 待人审：id -> {event, approve}
+        close = object()
+        turn: asyncio.Task | None = None
+
+        async def pump() -> None:
+            while True:
+                ev = await out.get()
+                if ev is close:
+                    return
+                await ws.send_json(_event_json(ev))
+
+        pump_task = asyncio.create_task(pump())
         try:
             while True:
-                payload = await ws.receive_json()
-                if payload.get("type") == "close":
+                msg = await ws.receive_json()
+                mtype = msg.get("type")
+                if mtype == "close":
                     break
-                text = payload.get("text", "")
-                if not text:
-                    await ws.send_json({"type": "error", "text": "empty message"})
+                if mtype == "permission_decision":
+                    entry = pending.pop(msg.get("id", ""), None)
+                    if entry is not None:
+                        entry["approve"] = bool(msg.get("approve"))
+                        entry["event"].set()
                     continue
-                await _stream_turn(ws, loop, mgr, sid, payload)
+                if not msg.get("text"):
+                    await out.put(SessionEvent(type="error", text="empty message"))
+                    continue
+                if turn is not None and not turn.done():
+                    await out.put(SessionEvent(type="error", text="上一回合未结束"))
+                    continue
+                turn = asyncio.create_task(_run_turn(loop, out, pending, mgr, sid, msg))
         except WebSocketDisconnect:
             pass
+        finally:
+            for entry in pending.values():  # 放掉仍在等审批的工作线程（默认拒绝）
+                entry["approve"] = False
+                entry["event"].set()
+            out.put_nowait(close)
+            try:
+                await pump_task
+            except Exception:  # noqa: BLE001
+                pass
 
     return app
 
 
-async def _stream_turn(
-    ws: WebSocket, loop: asyncio.AbstractEventLoop, mgr: SessionManager,
-    sid: str, payload: dict,
-) -> None:
-    """在工作线程里跑一回合，经线程安全队列把事件转回 WS（不阻塞事件循环）。"""
-    from agentic_studio.infra.session import SessionEvent
+def _event_json(ev: SessionEvent) -> dict:
+    return {
+        "type": ev.type, "text": ev.text,
+        "tool_name": ev.tool_name, "is_error": ev.is_error, "data": ev.data,
+    }
 
-    queue: asyncio.Queue = asyncio.Queue()
-    sentinel = object()
+
+async def _run_turn(
+    loop: asyncio.AbstractEventLoop, out: asyncio.Queue, pending: dict,
+    mgr: SessionManager, sid: str, payload: dict,
+) -> None:
+    """工作线程跑一回合；事件入 out。gated_tools 非空时，工具执行前经 approver 桥到 UI 阻塞等审。"""
+    done = asyncio.Event()
+    counter = {"n": 0}
+
+    def approver(tool_name: str, args: dict) -> bool:
+        counter["n"] += 1
+        pid = f"{sid}-{counter['n']}"
+        ev = threading.Event()
+        entry = {"event": ev, "approve": False}
+        pending[pid] = entry
+        loop.call_soon_threadsafe(
+            out.put_nowait,
+            SessionEvent(
+                type="permission_request", tool_name=tool_name,
+                data={"id": pid, "tool_name": tool_name, "args": args},
+            ),
+        )
+        if not ev.wait(timeout=300):  # 5 分钟无回应 → 默认拒绝
+            pending.pop(pid, None)
+            return False
+        return bool(entry["approve"])
 
     def worker() -> None:
+        gate = None
         try:
             holder = mgr.open(
                 sid, model=payload.get("model"),
                 capabilities=payload.get("capabilities"), corpus=payload.get("corpus"),
             )
+            gate = getattr(holder.engine, "approval_gate", None)
+            if gate is not None:
+                gate.gated_tools = set(payload.get("gated_tools") or [])
+                gate.set_approver(approver)
             with holder.lock:
                 for ev in holder.engine.prompt(payload["text"]):
-                    loop.call_soon_threadsafe(queue.put_nowait, ev)
+                    loop.call_soon_threadsafe(out.put_nowait, ev)
         except Exception as e:  # noqa: BLE001 —— 转成 error 事件，不吞、不崩 WS
             loop.call_soon_threadsafe(
-                queue.put_nowait, SessionEvent(type="error", text=f"{type(e).__name__}: {e}")
+                out.put_nowait, SessionEvent(type="error", text=f"{type(e).__name__}: {e}")
             )
         finally:
-            loop.call_soon_threadsafe(queue.put_nowait, sentinel)
+            if gate is not None:
+                gate.set_approver(None)
+            loop.call_soon_threadsafe(done.set)
 
     threading.Thread(target=worker, daemon=True).start()
-    while True:
-        ev = await queue.get()
-        if ev is sentinel:
-            break
-        await ws.send_json({
-            "type": ev.type, "text": ev.text,
-            "tool_name": ev.tool_name, "is_error": ev.is_error,
-        })
+    await done.wait()

@@ -18,6 +18,7 @@ from mirage.resource.disk import DiskResource
 from mirage.types import MountMode
 from mirage.workspace.workspace import Workspace
 
+from agentic_studio.infra.approval import ApprovalGate, HumanApprovalMiddleware
 from agentic_studio.infra.llm import resolve_model
 from agentic_studio.infra.mirage_backend import StudioBackend
 from agentic_studio.infra.resources import DbHandle, mounts_for
@@ -108,6 +109,8 @@ class DeepAgentsSession:
 
             tool_list += make_db_tools(self._db_registry, self._backend._run)
         self._checkpointer = checkpointer or InMemorySaver()
+        # 工具人审闸：常驻中间件，默认透明（gated_tools 空时全放行）；UI 按回合设 approver。
+        self.approval_gate = ApprovalGate()
         self._agent = create_deep_agent(
             model=resolve_model(model),
             backend=self._backend,
@@ -115,6 +118,7 @@ class DeepAgentsSession:
             skills=skills,
             subagents=list(subagents) if subagents else None,
             system_prompt=system_prompt,
+            middleware=[HumanApprovalMiddleware(self.approval_gate)],
             checkpointer=self._checkpointer,
         )
         self._config: dict[str, Any] = {"configurable": {"thread_id": session_id}}

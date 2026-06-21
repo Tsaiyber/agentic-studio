@@ -81,6 +81,17 @@ select, .caps {
 }
 .tool.err { background: #3a2020; color: var(--err); border-color: #5a3030; }
 
+.msg.perm {
+  align-self: center; max-width: 90%; background: #3a3320; color: #ffd; border: 1px solid #6a5a2a;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.perm-args { font-size: 11px; color: var(--muted); max-height: 120px; overflow: auto; }
+.perm-btns { display: flex; gap: 8px; }
+.perm-btns button { border: none; border-radius: 6px; padding: 4px 14px; cursor: pointer; font-weight: 600; }
+.perm-btns .ok { background: var(--ok); color: #06210c; }
+.perm-btns .no { background: var(--err); color: #2a0a0a; }
+.gate { font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; white-space: nowrap; }
+
 #composer { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
 #input {
   flex: 1; resize: none; background: var(--panel-2); color: var(--fg);
