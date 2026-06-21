@@ -23,6 +23,7 @@ from agentic_studio.infra.llm import resolve_model
 from agentic_studio.infra.mirage_backend import StudioBackend
 from agentic_studio.infra.resources import DbHandle, mounts_for
 from agentic_studio.infra.session import SessionEvent
+from agentic_studio.infra.soft_interrupt import Inbox, SoftInterruptMiddleware
 
 
 def make_sqlite_checkpointer(workspace_root: str) -> Any:
@@ -109,6 +110,8 @@ class DeepAgentsSession:
 
             tool_list += make_db_tools(self._db_registry, self._backend._run)
         self._checkpointer = checkpointer or InMemorySaver()
+        # 软中断 inbox：agent 间通信 / 判断队列 / 用户插话在安全点注入（multi-agent.md §2.1）。
+        self.inbox = Inbox()
         # 工具人审闸：常驻中间件，默认透明（gated_tools 空时全放行）；UI 按回合设 approver。
         self.approval_gate = ApprovalGate()
         self._agent = create_deep_agent(
@@ -118,7 +121,10 @@ class DeepAgentsSession:
             skills=skills,
             subagents=list(subagents) if subagents else None,
             system_prompt=system_prompt,
-            middleware=[HumanApprovalMiddleware(self.approval_gate)],
+            middleware=[
+                SoftInterruptMiddleware(self.inbox),
+                HumanApprovalMiddleware(self.approval_gate),
+            ],
             checkpointer=self._checkpointer,
         )
         self._config: dict[str, Any] = {"configurable": {"thread_id": session_id}}
@@ -142,6 +148,10 @@ class DeepAgentsSession:
             if role and text.strip():
                 out.append({"role": role, "content": text})
         return out
+
+    def post_message(self, text: str, *, urgent: bool = False, source: str = "") -> None:
+        """把消息排进本会话 inbox，下次模型调用前注入（软中断，见 infra/soft_interrupt）。"""
+        self.inbox.post(text, urgent=urgent, source=source)
 
     def prompt(self, message: str) -> Iterator[SessionEvent]:
         yield SessionEvent(type="turn_start")
