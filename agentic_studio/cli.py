@@ -46,7 +46,7 @@ def info() -> None:
     from agentic_studio.core import IndexEntry, Session, TaskSpec  # noqa: F401
 
     rprint(f"[bold green]agentic-studio[/] v{__version__}")
-    rprint("core ready: TaskSpec / IndexEntry / Session / Turn / WorkflowManifest")
+    rprint("core ready: TaskSpec / IndexEntry / Session / Turn / UnitManifest")
 
 
 def _parse_db_specs(items: list[str]) -> list[tuple[str, str]]:
@@ -224,6 +224,10 @@ def write(
         _SKILLS_DEFAULT, "--skills", help="skills 根目录（能力+plugin 同处）"
     ),
     corpus: str = typer.Option("", "--corpus", help="只读参考文档目录（挂 /corpus）"),
+    capabilities: str = typer.Option(
+        "grounded-writing", "--capabilities", "-c",
+        help="挂载的能力（逗号分隔，如 grounded-writing,metric-query）",
+    ),
 ) -> None:
     """通用 runtime 对话会话（统一 workspace；session 不绑定 plugin，能力按需拉起）。"""
     load_dotenv()
@@ -231,13 +235,14 @@ def write(
 
     from agentic_studio.session import build_chat_session
 
+    caps = [c.strip() for c in capabilities.split(",") if c.strip()]
     base = os.environ.get("AS_WORKSPACE_ROOT") or str(Path.cwd() / ".workspaces")
     ws = workspace or str(Path(base) / f"write-{session}")
     sess = build_chat_session(
-        ws, model, skills_root=skills_dir,
+        ws, model, skills_root=skills_dir, capabilities=caps,
         corpus_dir=corpus or None, session_id=session,
     )
-    rprint(f"[dim]workspace={ws}  session={session}  model={model}[/]\n")
+    rprint(f"[dim]workspace={ws}  session={session}  model={model}  caps={','.join(caps)}[/]\n")
     _stream_session(sess, message)
 
 

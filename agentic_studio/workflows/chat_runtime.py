@@ -26,30 +26,53 @@ from typing import Any
 from langchain_core.tools import tool
 
 from agentic_studio import prompts
+from agentic_studio.core.unit import (
+    ExecutionMode,
+    ResourceNeed,
+    UnitKind,
+    UnitManifest,
+    UnitRegistry,
+)
 from agentic_studio.infra.llm import get_chat_model
 from agentic_studio.workflows import grounded_brief as gb
 
 # ───────────────────────── runtime 级工具（skill 挂载/拉起）─────────────────────────
 
 
-def make_runtime_tools(skills_root: str) -> list:
-    """list_skills / launch_skill：人把 skill 放进 skills 目录 = 挂载；agent 按需拉起。"""
+def make_runtime_tools(skills_root: str, active_capabilities: set[str] | None = None) -> list:
+    """list_skills / launch_skill：人把 skill 放进 skills 目录 = 挂载；agent 按需拉起。
+
+    **挂载=可见(harness.md 决策 5)**:能力(`kind: capability`)只在**本会话已挂载**时才列出/可
+    拉起,否则会"广告但没装备"——SKILL.md 指引去调一个本会话没注入的工具,死路。领域 plugin /
+    研究 skill(非 capability)是知识/数据,始终可见。
+    """
     root = Path(skills_root)
+    active = active_capabilities or set()
+
+    def _meta(f: Path) -> tuple[str, str]:
+        desc = kind = ""
+        for ln in f.read_text(encoding="utf-8").splitlines():
+            if ln.startswith("description:"):
+                desc = ln.split(":", 1)[1].strip()
+            elif ln.startswith("kind:"):
+                kind = ln.split(":", 1)[1].strip()
+        return desc, kind
+
+    def _gated(name: str, kind: str) -> bool:
+        """该 skill 是否因"未挂载的能力"而应隐藏。"""
+        return kind == "capability" and name not in active
 
     @tool
     def list_skills() -> str:
-        """列出已挂载、可拉起的 skill（能力与领域 plugin；名称+简介）。"""
+        """列出本会话**已挂载**、可拉起的 skill（已挂载能力 + 领域 plugin；名称+简介）。"""
         rows = []
         for d in sorted(root.iterdir()):
             f = d / "SKILL.md"
             if not f.is_file():
                 continue
-            desc = kind = ""
-            for ln in f.read_text(encoding="utf-8").splitlines():
-                if ln.startswith("description:"):
-                    desc = ln.split(":", 1)[1].strip()
-                elif ln.startswith("kind:"):
-                    kind = ln.split(":", 1)[1].strip()
+            desc, kind = _meta(f)
+            if _gated(d.name, kind):
+                continue  # 未挂载的能力不广告（决策 5）
             rows.append(f"- {d.name}（{kind or 'skill'}）：{desc}")
         return "已挂载 skill：\n" + "\n".join(rows)
 
@@ -59,6 +82,11 @@ def make_runtime_tools(skills_root: str) -> list:
         f = root / name / "SKILL.md"
         if not f.is_file():
             return f"无此 skill：{name}。可先调 list_skills 查看可用 skill。"
+        _desc, kind = _meta(f)
+        if _gated(name, kind):
+            avail = "、".join(sorted(active)) or "（无）"
+            return (f"能力「{name}」未在本会话挂载（其工具未注入，拉起也调不到）。"
+                    f"本会话已挂载能力：{avail}。")
         return f"已拉起 skill「{name}」，按以下指引执行：\n\n{f.read_text(encoding='utf-8')}"
 
     return [list_skills, launch_skill]
@@ -383,11 +411,102 @@ def make_metric_query_tools(
     return [db_indicators, db_series, db_compare, db_coverage]
 
 
-# 能力注册表：能力名 → 工具工厂（skills_root, workspace, model_spec, closers, *, full_body）
+# ───────────────────────── 统一功能注册表（harness.md §7）─────────────────────────
+
+
+def build_default_unit_registry() -> UnitRegistry:
+    """内置功能单位（harness.md §7）：capability 带工具工厂；workflow 先 manifest-only（经驱动器调）。
+
+    这是"单一注册表替掉两套"的落点（§29）：capability 侧合并自旧 CAPABILITY_TOOLSETS，
+    workflow 侧并入旧 core.workflow.DEFAULT_REGISTRY 的 id。
+    """
+    reg = UnitRegistry()
+    reg.register(
+        UnitManifest(
+            name="grounded-writing", kind=UnitKind.CAPABILITY,
+            execution_mode=ExecutionMode.GUARDED,  # 出交付物、带深度（护栏 enforcement 待建，§26）
+            description="有据写作（/grounded-writing @plugin）：证据驱动+引用+数字护栏+判断队列+诚实缺口",
+            tools=["gw_plugins", "gw_scope_schema", "gw_availability", "gw_generate",
+                   "gw_revise", "gw_judgments", "gw_resolve_judgment"],
+        ),
+        factory=make_grounded_write_tools, origin="builtin",
+    )
+    reg.register(
+        UnitManifest(
+            name="metric-query", kind=UnitKind.CAPABILITY,
+            execution_mode=ExecutionMode.AUTONOMOUS,  # 纯数据叶子，不产交付物
+            description="指标库查询：对话里查某指标某地区某年真值（MetricStore 同源同值）",
+            tools=["db_indicators", "db_series", "db_compare", "db_coverage"],
+        ),
+        factory=make_metric_query_tools, origin="builtin",
+    )
+    # workflow（manifest-only：经驱动器/子图调用，不作为会话工具注入）
+    reg.register(
+        UnitManifest(
+            name="grounded-write", kind=UnitKind.WORKFLOW,
+            description="有据写作驱动器（一次性出简报）", composes=["grounded-writing"],
+        ), origin="builtin",
+    )
+    reg.register(
+        UnitManifest(
+            name="deepresearch", kind=UnitKind.WORKFLOW,
+            execution_mode=ExecutionMode.AUTONOMOUS,  # deep-research skill 跑默认循环（web 驱动）
+            description="深度研究（两阶段、文件化、带引用）",
+            tools=["web_search", "web_read"],
+        ), origin="builtin",
+    )
+    return reg
+
+
+DEFAULT_UNIT_REGISTRY = build_default_unit_registry()
+
+# 兼容视图（派生自单一注册表）：旧引用 CAPABILITY_TOOLSETS 继续可用，但来源已是 UnitRegistry。
 CAPABILITY_TOOLSETS: dict[str, Callable[..., list]] = {
-    "grounded-writing": make_grounded_write_tools,
-    "metric-query": make_metric_query_tools,
+    m.name: DEFAULT_UNIT_REGISTRY.get(m.name).factory
+    for m in DEFAULT_UNIT_REGISTRY.list(UnitKind.CAPABILITY)
 }
+
+
+def scan_plugins(skills_root: str) -> list[UnitManifest]:
+    """扫 skills 目录，把领域 plugin（含 outline.yaml 的 skill-set）登记为 kind=plugin 功能单位。
+
+    领域 plugin 是 grounded-writing 等能力的 **provider**（§11）：提供大纲/数据源/文风知识。
+    资源（DB DSN）从 datasource.yaml 的 dsn_env 读出登记进 manifest.resources（懒连，§13）。
+    """
+    import yaml
+
+    root = Path(skills_root)
+    out: list[UnitManifest] = []
+    for d in sorted({p.parent for p in root.glob("*/outline.yaml")}):
+        desc = ""
+        sk = d / "SKILL.md"
+        if sk.is_file():
+            for ln in sk.read_text(encoding="utf-8").splitlines():
+                if ln.startswith("description:"):
+                    desc = ln.split(":", 1)[1].strip()
+                    break
+        resources: list[ResourceNeed] = []
+        ds = d / "datasource.yaml"
+        if ds.is_file():
+            try:
+                cfg = yaml.safe_load(ds.read_text(encoding="utf-8")) or {}
+                if cfg.get("dsn_env"):
+                    resources.append(ResourceNeed(kind="db", ref=str(cfg["dsn_env"])))
+            except Exception:  # noqa: BLE001
+                pass
+        out.append(UnitManifest(
+            name=d.name, kind=UnitKind.PLUGIN, description=desc, resources=resources,
+        ))
+    return out
+
+
+def build_unit_registry(skills_root: str | None = None) -> UnitRegistry:
+    """统一注册表（§7）= 内置功能 + （可选）扫描到的领域 plugin。三类(capability/workflow/plugin)同表。"""
+    reg = build_default_unit_registry()
+    if skills_root:
+        for m in scan_plugins(skills_root):
+            reg.register(m, origin="plugin", override=True)
+    return reg
 
 
 def build_capability_tools(
@@ -397,17 +516,25 @@ def build_capability_tools(
     capabilities: Sequence[str],
     *,
     full_body: bool = True,
+    registry: UnitRegistry | None = None,
 ) -> tuple[list, list[Callable[[], None]]]:
-    """runtime 工具 + 按列表注入的能力工具。返回 (tools, closers)——closers 由会话 close 调用，
-    **传引用**给会话（能力工具会在运行中途登记新关闭器，如 plugin 首次取数建的连接）。"""
+    """runtime 工具 + 按列表注入的能力工具。返回 (tools, closers)——closers **传引用**给会话
+    （能力工具运行中途登记新关闭器，如 plugin 首次取数建的连接）。
+
+    挂载集 = capabilities：据此装配工具 **并** 决定 list_skills/launch_skill 可见性（决策 5）。
+    """
+    reg = registry or DEFAULT_UNIT_REGISTRY
     closers: list[Callable[[], None]] = []
-    tools = make_runtime_tools(skills_root)
+    cap_tools: list = []
+    active: set[str] = set()
+    avail = [m.name for m in reg.list(UnitKind.CAPABILITY)]
     for cap in capabilities:
-        if cap not in CAPABILITY_TOOLSETS:
-            raise ValueError(f"未注册的能力：{cap}。已注册：{', '.join(CAPABILITY_TOOLSETS)}")
-        tools += CAPABILITY_TOOLSETS[cap](
-            skills_root, workspace, model_spec, closers, full_body=full_body
-        )
+        if cap not in reg or reg.get(cap).manifest.kind is not UnitKind.CAPABILITY:
+            raise ValueError(f"未注册的能力：{cap}。已注册：{', '.join(avail)}")
+        factory = reg.get(cap).factory
+        cap_tools += factory(skills_root, workspace, model_spec, closers, full_body=full_body)
+        active.add(cap)
+    tools = make_runtime_tools(skills_root, active) + cap_tools
     return tools, closers
 
 

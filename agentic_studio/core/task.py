@@ -21,8 +21,8 @@ class ResearchScope(BaseModel):
 class TaskSpec(BaseModel):
     """统一任务规范。
 
-    - workflow_id: 选 WorkflowManifest。
-    - inputs: 由 RuntimeWorkflowSpec.input_model 校验。
+    - workflow_id: 选统一注册表（core.unit.UnitRegistry）里的功能单位（kind=workflow）。
+    - inputs: 由该 workflow 的输入 schema（如 ResearchBrief / GroundedWriteRequest）校验。
     """
 
     task_id: str

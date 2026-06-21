@@ -1,0 +1,74 @@
+"""功能承载契约 + 注册表(harness.md §6/§7)。"""
+
+import pytest
+
+from agentic_studio.core.unit import (
+    ExecutionMode,
+    ResourceNeed,
+    SessionSpec,
+    UnitKind,
+    UnitManifest,
+    UnitRegistry,
+)
+
+
+def test_manifest_defaults_and_routing():
+    m = UnitManifest(name="metric-query", kind=UnitKind.CAPABILITY)
+    assert m.execution_mode is ExecutionMode.AUTONOMOUS  # 默认全自主
+    assert m.routing_key() == "metric-query"             # 路由键默认 = name
+    assert UnitManifest(name="x", kind=UnitKind.CAPABILITY, routing="@x").routing_key() == "@x"
+
+
+def test_manifest_serializable_roundtrip():
+    m = UnitManifest(
+        name="grounded-write",
+        kind=UnitKind.WORKFLOW,
+        execution_mode=ExecutionMode.GUARDED,
+        tools=["gw_generate"],
+        resources=[ResourceNeed(kind="db", ref="CROPLAND_DSN")],
+        composes=["research"],
+    )
+    again = UnitManifest.model_validate(m.model_dump())
+    assert again == m
+    assert again.resources[0].kind == "db" and again.resources[0].mode == "read"
+
+
+def test_registry_register_get_list_contains():
+    reg = UnitRegistry()
+    cap = UnitManifest(name="metric-query", kind=UnitKind.CAPABILITY)
+    wf = UnitManifest(name="grounded-write", kind=UnitKind.WORKFLOW)
+    sentinel = object()
+    reg.register(cap, lambda: sentinel, origin="builtin")
+    reg.register(wf, origin="builtin")
+
+    assert "metric-query" in reg
+    assert reg.get("metric-query").factory() is sentinel
+    assert set(reg.names()) == {"metric-query", "grounded-write"}
+    assert [m.name for m in reg.list(UnitKind.CAPABILITY)] == ["metric-query"]
+    assert [m.name for m in reg.list(UnitKind.WORKFLOW)] == ["grounded-write"]
+
+
+def test_registry_unknown_raises():
+    with pytest.raises(KeyError, match="未知功能"):
+        UnitRegistry().get("nope")
+
+
+def test_session_spec_defaults_and_roundtrip():
+    s = SessionSpec(session_id="studio", workspace_root="/ws",
+                    units=["grounded-writing", "metric-query"], created="2026-06-21")
+    assert s.model == "deepseek:deepseek-chat" and s.enable_web is False
+    assert SessionSpec.model_validate(s.model_dump()) == s
+
+
+def test_registry_duplicate_raises_unless_override():
+    reg = UnitRegistry()
+    base = UnitManifest(name="plotting", kind=UnitKind.CAPABILITY, description="通用绘图")
+    reg.register(base, origin="builtin")
+    # 撞名报错
+    with pytest.raises(ValueError, match="功能名重复"):
+        reg.register(UnitManifest(name="plotting", kind=UnitKind.CAPABILITY), origin="x")
+    # 领域派生:override 覆盖(plugin 版优先)
+    derived = UnitManifest(name="plotting", kind=UnitKind.CAPABILITY, description="cropland 专用绘图")
+    reg.register(derived, origin="cropland", override=True)
+    assert reg.get("plotting").manifest.description == "cropland 专用绘图"
+    assert reg.get("plotting").origin == "cropland"

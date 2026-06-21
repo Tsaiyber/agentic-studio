@@ -7,15 +7,16 @@ from agentic_studio.core.index import IndexEntry
 from agentic_studio.core.judgment import JudgmentItem
 from agentic_studio.core.state import Session, SessionState, Turn, TurnDecision
 from agentic_studio.core.task import ResearchScope, TaskSpec
-from agentic_studio.core.workflow import (
-    DEFAULT_REGISTRY,
-    ControlMode,
-    ResearchBrief,
-    RuntimeWorkflowSpec,
-    WorkflowManifest,
-    WorkflowRegistry,
-    build_default_registry,
+from agentic_studio.core.unit import (
+    ExecutionMode,
+    ResourceNeed,
+    SessionSpec,
+    UnitEntry,
+    UnitKind,
+    UnitManifest,
+    UnitRegistry,
 )
+from agentic_studio.core.workflow import GroundedWriteRequest, ResearchBrief
 
 __all__ = [
     # index
@@ -30,12 +31,15 @@ __all__ = [
     "SessionState",
     "Turn",
     "TurnDecision",
-    # workflow
-    "ControlMode",
-    "WorkflowManifest",
-    "RuntimeWorkflowSpec",
-    "WorkflowRegistry",
+    # unit(功能承载契约,harness.md §6/§7/§21)
+    "UnitKind",
+    "ExecutionMode",
+    "ResourceNeed",
+    "UnitManifest",
+    "UnitEntry",
+    "UnitRegistry",
+    "SessionSpec",
+    # workflow 输入 schema（注册表已统一到 core.unit.UnitRegistry）
     "ResearchBrief",
-    "build_default_registry",
-    "DEFAULT_REGISTRY",
+    "GroundedWriteRequest",
 ]
