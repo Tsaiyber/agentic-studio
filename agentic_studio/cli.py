@@ -1,6 +1,8 @@
 """CLI 入口。子命令：
 - info / chat（debug 入口）/ research（DeepResearch，gen 家族）
-- write（通用 runtime 对话：/能力 @plugin 约定，--session 续跑）
+- repl（本地交互式多轮对话：codex 式常驻会话、流式、工具可见、可续跑）
+- serve（本地引擎 API：REST+WS，供 Tauri 桌面壳/任意前端调用）
+- write（通用 runtime 对话单发：/能力 @plugin 约定，--session 续跑）
 - brief（grounded-write 一次性驱动：plugin + scope JSON）
 - sessions（列举持久会话）"""
 
@@ -99,20 +101,25 @@ def _require_model_key(model: str) -> None:
         raise typer.Exit(1)
 
 
+def _print_events(sess, message: str) -> None:
+    """流式打印一个会话的事件直到 agent_end（**不关闭**会话，供 REPL 多轮复用）。"""
+    for ev in sess.prompt(message):
+        if ev.type == "text_delta":
+            print(ev.text, end="", flush=True)
+        elif ev.type == "tool_start":
+            rprint(f"\n[cyan][tool> {ev.tool_name}][/]")
+        elif ev.type == "tool_end":
+            rprint(f"[dim][tool< {ev.tool_name} {'ERR' if ev.is_error else 'ok'}][/]")
+        elif ev.type == "error":
+            rprint(f"\n[red][x] {ev.text}[/]")
+        elif ev.type == "agent_end":
+            print()
+
+
 def _stream_session(sess, message: str) -> None:
-    """流式打印一个会话的事件直到 agent_end，结束后关闭会话。"""
+    """一次性子命令用：流式打印后关闭会话。"""
     try:
-        for ev in sess.prompt(message):
-            if ev.type == "text_delta":
-                print(ev.text, end="", flush=True)
-            elif ev.type == "tool_start":
-                rprint(f"\n[cyan][tool> {ev.tool_name}][/]")
-            elif ev.type == "tool_end":
-                rprint(f"[dim][tool< {ev.tool_name} {'ERR' if ev.is_error else 'ok'}][/]")
-            elif ev.type == "error":
-                rprint(f"\n[red][x] {ev.text}[/]")
-            elif ev.type == "agent_end":
-                print()
+        _print_events(sess, message)
     finally:
         sess.close()
 
@@ -244,6 +251,176 @@ def write(
     )
     rprint(f"[dim]workspace={ws}  session={session}  model={model}  caps={','.join(caps)}[/]\n")
     _stream_session(sess, message)
+
+
+# ───────────────────────── repl（本地交互式多轮对话）─────────────────────────
+
+# 本地 REPL 命令（其余以 '/' 开头的输入——含 '/<能力> @plugin …'——都当消息发给 agent）。
+_LOCAL_CMDS = {
+    "/help", "/?", "/caps", "/sessions", "/workspace", "/ws",
+    "/history", "/clear", "/exit", "/quit", "/q",
+}
+
+_REPL_HELP = """[bold]斜杠命令[/]
+  /help, /?         显示本帮助
+  /caps             已挂载能力 + 可见 plugin
+  /sessions         列举持久会话（各 workspace 的 .session.json）
+  /workspace, /ws   workspace 路径与顶层产物
+  /history          本会话可见对话历史（续跑后可回看）
+  /clear            清屏
+  /exit, /quit, /q  退出（线程态已落盘，下次同 --session 续跑）
+[dim]直接输入即对话。能力调用形态：/<能力> @<plugin> <自然语言需求>
+例：/grounded-writing @cropland-spatiotemporal 写一份成都 2020-2023 耕地简报[/]"""
+
+
+def _resolve_capabilities(spec: str, skills_root: str) -> tuple[list[str], list[str]]:
+    """解析 --capabilities：'all'/'*'/空 → 注册表全部 capability；否则逗号分隔。
+
+    返回 (能力名, 可见 plugin 名)，供 banner 与 /caps 展示。
+    """
+    from agentic_studio.core.unit import UnitKind
+    from agentic_studio.workflows.chat_runtime import build_unit_registry
+
+    reg = build_unit_registry(skills_root)
+    all_caps = [m.name for m in reg.list(UnitKind.CAPABILITY)]
+    plugins = [m.name for m in reg.list(UnitKind.PLUGIN)]
+    spec = (spec or "").strip()
+    caps = (
+        all_caps if spec in ("", "all", "*")
+        else [c.strip() for c in spec.split(",") if c.strip()]
+    )
+    return caps, plugins
+
+
+def _show_workspace(ws: str) -> None:
+    p = Path(ws)
+    rprint(f"[bold]workspace[/] {p}")
+    if not p.is_dir():
+        rprint("[dim](尚无产物)[/]")
+        return
+    for f in sorted(p.iterdir()):
+        if f.name.startswith(".") and f.name != ".session.json":
+            continue  # 隐藏 .thread.sqlite 等内部文件
+        tag = "/" if f.is_dir() else f"  {f.stat().st_size}B"
+        rprint(f"  {f.name}{tag}")
+
+
+def _handle_slash(line: str, sess, ws: str, base: str, caps: list, plugins: list) -> bool:
+    """处理本地斜杠命令；返回 True 表示退出 REPL。"""
+    cmd = line.split(maxsplit=1)[0].lower()
+    if cmd in ("/exit", "/quit", "/q"):
+        return True
+    if cmd in ("/help", "/?"):
+        rprint(_REPL_HELP)
+    elif cmd == "/caps":
+        rprint(f"[bold]已挂载能力[/]：{', '.join(caps) or '(无)'}")
+        rprint(f"[bold]可见 plugin[/]：{', '.join(plugins) or '(无)'}")
+    elif cmd == "/sessions":
+        from agentic_studio.infra.session_registry import list_sessions
+
+        rows = list_sessions(base)
+        if not rows:
+            rprint(f"[dim]{base} 下没有持久会话[/]")
+        for r in rows:
+            rprint(f"- [bold]{r.get('session_id')}[/]  {r.get('workspace')}  "
+                   f"created={r.get('created')}")
+    elif cmd in ("/workspace", "/ws"):
+        _show_workspace(ws)
+    elif cmd == "/history":
+        hist = sess.history()
+        if not hist:
+            rprint("[dim](无历史)[/]")
+        for m in hist:
+            who = "[cyan]你[/]" if m.get("role") == "user" else "[green]agent[/]"
+            rprint(f"{who}: {m.get('content', '')}")
+    elif cmd == "/clear":
+        os.system("cls" if os.name == "nt" else "clear")  # noqa: S605
+    return False
+
+
+@app.command()
+def repl(
+    session: str = typer.Option(
+        "studio", "--session", "-s", help="会话 id（同 id+workspace = 续跑）"
+    ),
+    workspace: str = typer.Option("", "--workspace", "-w", help="工作区（默认按会话 id 定位）"),
+    model: str = typer.Option("deepseek:deepseek-chat", "--model", "-m"),
+    skills_dir: str = typer.Option(
+        _SKILLS_DEFAULT, "--skills", help="skills 根目录（能力+plugin 同处）"
+    ),
+    corpus: str = typer.Option("", "--corpus", help="只读参考文档目录（挂 /corpus）"),
+    capabilities: str = typer.Option(
+        "all", "--capabilities", "-c", help="挂载能力：'all'（默认）或逗号分隔名"
+    ),
+) -> None:
+    """本地交互式 REPL（codex 式多轮对话）：常驻会话、流式、工具可见、可续跑。
+
+    直接输入即对话；能力调用形态 `/<能力> @<plugin> <需求>`。
+    本地命令：/help /caps /sessions /workspace /history /clear /exit。
+    """
+    load_dotenv()
+    _require_model_key(model)
+
+    from agentic_studio.session import build_chat_session
+
+    caps, plugins = _resolve_capabilities(capabilities, skills_dir)
+    base = os.environ.get("AS_WORKSPACE_ROOT") or str(Path.cwd() / ".workspaces")
+    ws = workspace or str(Path(base) / f"write-{session}")
+    sess = build_chat_session(
+        ws, model, skills_root=skills_dir, capabilities=caps,
+        corpus_dir=corpus or None, session_id=session,
+    )
+    rprint("[bold green]agentic-studio REPL[/]  [dim]Ctrl-C 中断当前回合 · /exit 退出[/]")
+    rprint(f"[dim]workspace={ws}  session={session}  model={model}[/]")
+    rprint(f"[dim]能力={', '.join(caps) or '(无)'}  plugin={', '.join(plugins) or '(无)'}"
+           f"  ·  /help 看命令[/]")
+    try:
+        while True:
+            try:
+                line = input("\n> ").strip()
+            except (EOFError, KeyboardInterrupt):
+                rprint("\n[dim]bye[/]")
+                break
+            if not line:
+                continue
+            if line.split(maxsplit=1)[0].lower() in _LOCAL_CMDS:
+                if _handle_slash(line, sess, ws, base, caps, plugins):
+                    break
+                continue
+            try:
+                _print_events(sess, line)  # '/<能力> @plugin …' 也走这里发给 agent
+            except KeyboardInterrupt:
+                rprint("\n[yellow][已中断本回合][/]")
+            except Exception as e:  # noqa: BLE001 —— 单回合出错不该崩掉整个 REPL
+                rprint(f"\n[red][x] {type(e).__name__}: {e}[/]")
+    finally:
+        sess.close()
+
+
+@app.command()
+def serve(
+    host: str = typer.Option("127.0.0.1", "--host", help="监听地址（默认仅本地回环）"),
+    port: int = typer.Option(8765, "--port", "-p"),
+    model: str = typer.Option("deepseek:deepseek-chat", "--model", "-m", help="默认会话模型"),
+    skills_dir: str = typer.Option(_SKILLS_DEFAULT, "--skills", help="skills 根目录"),
+    base: str = typer.Option(
+        "", "--base", help="会话工作区根（默认 AS_WORKSPACE_ROOT 或 ./.workspaces）"
+    ),
+) -> None:
+    """起本地引擎 API（REST + WebSocket），供 Tauri 桌面壳或任意前端调用。
+
+    不在此校验 API key（浏览能力/会话/文件无需 key；真正跑回合时缺 key 会报 error 事件）。
+    """
+    load_dotenv()
+
+    import uvicorn
+
+    from agentic_studio.server.app import create_app
+
+    root = base or os.environ.get("AS_WORKSPACE_ROOT") or str(Path.cwd() / ".workspaces")
+    application = create_app(base_dir=root, skills_root=skills_dir, default_model=model)
+    rprint(f"[dim]engine API → http://{host}:{port}   base={root}   model={model}[/]")
+    uvicorn.run(application, host=host, port=port, log_level="warning")
 
 
 @app.command()

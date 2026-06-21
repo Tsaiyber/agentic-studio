@@ -53,6 +53,11 @@ agent = [
     { name = "langchain-tavily" },
     { name = "langgraph" },
 ]
+desktop = [
+    { name = "fastapi" },
+    { name = "uvicorn", extra = ["standard"] },
+    { name = "websockets" },
+]
 dev = [
     { name = "mypy" },
     { name = "pytest" },
@@ -83,6 +88,7 @@ requires-dist = [
     { name = "asyncpg", marker = "extra == 'pg'" },
     { name = "deepagents", marker = "extra == 'agent'", specifier = ">=0.6.7,<0.7" },
     { name = "docling", marker = "extra == 'doc'" },
+    { name = "fastapi", marker = "extra == 'desktop'", specifier = ">=0.115" },
     { name = "langchain", marker = "extra == 'agent'" },
     { name = "langchain-anthropic", marker = "extra == 'agent'" },
     { name = "langchain-openai", marker = "extra == 'agent'" },
@@ -104,8 +110,10 @@ requires-dist = [
     { name = "sentence-transformers", marker = "extra == 'embed'", specifier = ">=3.0" },
     { name = "torch", marker = "extra == 'embed'", index = "https://download.pytorch.org/whl/cu128" },
     { name = "typer", specifier = ">=0.12" },
+    { name = "uvicorn", extras = ["standard"], marker = "extra == 'desktop'", specifier = ">=0.30" },
+    { name = "websockets", marker = "extra == 'desktop'", specifier = ">=13" },
 ]
-provides-extras = ["agent", "vfs", "pg", "doc", "viz", "embed", "dev"]
+provides-extras = ["agent", "vfs", "pg", "doc", "viz", "desktop", "embed", "dev"]
 
 [[package]]
 name = "aiofiles"

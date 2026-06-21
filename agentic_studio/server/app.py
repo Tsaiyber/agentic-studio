@@ -1,0 +1,246 @@
+"""本地引擎 API —— Tauri(Rust) 壳 ↔ Python 引擎(deepagents/LangGraph) 的边界。
+
+设计要点（architecture.md §12 隔离边界 / harness.md §21 装配 的网络化落点）：
+- REST 暴露**资源**：能力/plugin、会话列表与创建、workspace 文件树与读取。
+- WebSocket 跑**一回合**：流式回 token / 工具事件（P3 在此协议上加 permission 往返）。
+- 引擎是**进程内同步**的（Mirage 内部 `asyncio.run` + monkeypatch `open`）：每回合在**工作线程**
+  里驱动 `engine.prompt()`，经线程安全队列把事件转回 WS；**绝不**在 FastAPI 事件循环里直接跑
+  引擎（否则 asyncio.run 嵌套报错，见 infra/session.py 注释）。
+- 只听本地回环；deepagents 仅经 `session/build` 间接出现，不破坏 infra 隔离纪律。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from agentic_studio.session import build_chat_session
+
+# 文件树里不向前端暴露的内部产物。
+_HIDDEN_FILES = {".thread.sqlite"}
+# 当作二进制（不读文本）的后缀；图片/PDF 经 /raw 取。
+_BINARY_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"}
+
+
+def resolve_units(skills_root: str) -> tuple[list[str], list[str]]:
+    """注册表里全部 capability 名 + 可见 plugin 名（供 /capabilities 与默认挂载集）。"""
+    from agentic_studio.core.unit import UnitKind
+    from agentic_studio.workflows.chat_runtime import build_unit_registry
+
+    reg = build_unit_registry(skills_root)
+    caps = [m.name for m in reg.list(UnitKind.CAPABILITY)]
+    plugins = [m.name for m in reg.list(UnitKind.PLUGIN)]
+    return caps, plugins
+
+
+class _Engine:
+    """一个打开的会话引擎 + 串行化锁（同会话一次只跑一回合）。"""
+
+    def __init__(self, engine: Any, model: str, capabilities: list[str]) -> None:
+        self.engine = engine
+        self.model = model
+        self.capabilities = capabilities
+        self.lock = threading.Lock()
+
+
+class SessionManager:
+    """持有打开的 SessionEngine（每 session_id 一个；懒建、缓存、统一关闭）。"""
+
+    def __init__(self, base_dir: str, skills_root: str, default_model: str) -> None:
+        self.base_dir = base_dir
+        self.skills_root = skills_root
+        self.default_model = default_model
+        self._open: dict[str, _Engine] = {}
+        self._guard = threading.Lock()
+
+    def workspace_for(self, sid: str) -> str:
+        return str(Path(self.base_dir) / f"write-{sid}")
+
+    def open(
+        self,
+        sid: str,
+        *,
+        model: str | None = None,
+        capabilities: list[str] | None = None,
+        corpus: str | None = None,
+    ) -> _Engine:
+        """取已开会话；没有则 `build_chat_session` 建一个（构造含 Mirage，须在工作线程里调用）。"""
+        with self._guard:
+            holder = self._open.get(sid)
+            if holder is not None:
+                return holder
+        caps = capabilities or resolve_units(self.skills_root)[0]
+        mdl = model or self.default_model
+        engine = build_chat_session(
+            self.workspace_for(sid), mdl, skills_root=self.skills_root,
+            capabilities=caps, corpus_dir=corpus, session_id=sid,
+        )
+        holder = _Engine(engine, mdl, caps)
+        with self._guard:
+            self._open.setdefault(sid, holder)
+            return self._open[sid]
+
+    def get(self, sid: str) -> _Engine | None:
+        return self._open.get(sid)
+
+    def close(self, sid: str) -> None:
+        with self._guard:
+            holder = self._open.pop(sid, None)
+        if holder is not None:
+            try:
+                holder.engine.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def close_all(self) -> None:
+        for sid in list(self._open):
+            self.close(sid)
+
+
+class CreateSession(BaseModel):
+    session_id: str
+    title: str = ""
+    model: str | None = None
+    capabilities: list[str] | None = None
+
+
+def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAPI:
+    """装配引擎 API。base_dir = 会话工作区根（每会话一个 write-<id> 子目录）。"""
+    from agentic_studio import __version__
+    from agentic_studio.infra.session_registry import list_sessions, write_session_meta
+
+    mgr = SessionManager(base_dir, skills_root, default_model)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+        mgr.close_all()
+
+    app = FastAPI(title="agentic-studio engine API", version=__version__, lifespan=lifespan)
+    # 本地桌面壳调用：放开 CORS（仅监听回环，非公网服务）。
+    app.add_middleware(
+        CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"]
+    )
+    app.state.manager = mgr
+
+    def _safe_path(sid: str, rel: str) -> tuple[Path, Path]:
+        """把相对路径夹在该会话 workspace 内（防越界读盘）。"""
+        root = Path(mgr.workspace_for(sid)).resolve()
+        target = (root / (rel or "")).resolve()
+        if target != root and root not in target.parents:
+            raise HTTPException(status_code=400, detail="path escapes workspace")
+        return root, target
+
+    @app.get("/health")
+    def health() -> dict:
+        return {"ok": True, "version": __version__}
+
+    @app.get("/capabilities")
+    def capabilities() -> dict:
+        caps, plugins = resolve_units(skills_root)
+        return {"capabilities": caps, "plugins": plugins}
+
+    @app.get("/sessions")
+    def sessions() -> dict:
+        return {"sessions": list_sessions(base_dir)}
+
+    @app.post("/sessions")
+    def create_session(body: CreateSession) -> dict:
+        ws = mgr.workspace_for(body.session_id)
+        caps = body.capabilities or resolve_units(skills_root)[0]
+        write_session_meta(ws, body.session_id, title=body.title, plugin=",".join(caps))
+        return {"session_id": body.session_id, "workspace": ws, "capabilities": caps}
+
+    @app.get("/sessions/{sid}/files")
+    def files(sid: str, path: str = "") -> dict:
+        root, p = _safe_path(sid, path)
+        if not p.exists():
+            return {"type": "missing"}
+        if p.is_dir():
+            entries = [
+                {
+                    "name": c.name,
+                    "dir": c.is_dir(),
+                    "size": c.stat().st_size if c.is_file() else None,
+                }
+                for c in sorted(p.iterdir(), key=lambda x: (not x.is_dir(), x.name))
+                if c.name not in _HIDDEN_FILES
+            ]
+            rel = "" if p == root else str(p.relative_to(root))
+            return {"type": "dir", "path": rel, "entries": entries}
+        suffix = p.suffix.lower()
+        if suffix in _BINARY_SUFFIXES:
+            return {"type": "binary", "suffix": suffix, "size": p.stat().st_size}
+        try:
+            return {"type": "text", "suffix": suffix, "text": p.read_text(encoding="utf-8")}
+        except UnicodeDecodeError:
+            return {"type": "binary", "suffix": suffix, "size": p.stat().st_size}
+
+    @app.get("/sessions/{sid}/raw")
+    def raw(sid: str, path: str) -> FileResponse:
+        _root, p = _safe_path(sid, path)
+        return FileResponse(str(p))
+
+    @app.websocket("/sessions/{sid}/chat")
+    async def chat(ws: WebSocket, sid: str) -> None:
+        await ws.accept()
+        loop = asyncio.get_running_loop()
+        try:
+            while True:
+                payload = await ws.receive_json()
+                if payload.get("type") == "close":
+                    break
+                text = payload.get("text", "")
+                if not text:
+                    await ws.send_json({"type": "error", "text": "empty message"})
+                    continue
+                await _stream_turn(ws, loop, mgr, sid, payload)
+        except WebSocketDisconnect:
+            pass
+
+    return app
+
+
+async def _stream_turn(
+    ws: WebSocket, loop: asyncio.AbstractEventLoop, mgr: SessionManager,
+    sid: str, payload: dict,
+) -> None:
+    """在工作线程里跑一回合，经线程安全队列把事件转回 WS（不阻塞事件循环）。"""
+    from agentic_studio.infra.session import SessionEvent
+
+    queue: asyncio.Queue = asyncio.Queue()
+    sentinel = object()
+
+    def worker() -> None:
+        try:
+            holder = mgr.open(
+                sid, model=payload.get("model"),
+                capabilities=payload.get("capabilities"), corpus=payload.get("corpus"),
+            )
+            with holder.lock:
+                for ev in holder.engine.prompt(payload["text"]):
+                    loop.call_soon_threadsafe(queue.put_nowait, ev)
+        except Exception as e:  # noqa: BLE001 —— 转成 error 事件，不吞、不崩 WS
+            loop.call_soon_threadsafe(
+                queue.put_nowait, SessionEvent(type="error", text=f"{type(e).__name__}: {e}")
+            )
+        finally:
+            loop.call_soon_threadsafe(queue.put_nowait, sentinel)
+
+    threading.Thread(target=worker, daemon=True).start()
+    while True:
+        ev = await queue.get()
+        if ev is sentinel:
+            break
+        await ws.send_json({
+            "type": ev.type, "text": ev.text,
+            "tool_name": ev.tool_name, "is_error": ev.is_error,
+        })
