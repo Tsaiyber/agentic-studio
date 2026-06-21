@@ -11,6 +11,7 @@ from agentic_studio.infra.swarm.registry import (
     SpawnDenied,
     spawn_child,
 )
+from agentic_studio.infra.swarm.runtime import SwarmRuntime
 from agentic_studio.infra.swarm.tools import make_swarm_tools
 
 __all__ = [
@@ -19,5 +20,6 @@ __all__ = [
     "SpawnDenied",
     "spawn_child",
     "make_swarm_tools",
+    "SwarmRuntime",
     "DEFAULT_MAX_DEPTH",
 ]

@@ -1,0 +1,129 @@
+"""SwarmRuntime（multi-agent.md §2.3/§2.5）：把注册表 + spawn + 完成报告接成能跑的动态多 agent。
+
+与 spawn_child（registry 的「向已运行 agent 注入任务」原语）不同：runtime.spawn 是「建一个新子
+会话 + 用 scope 作初始 prompt 在后台跑一整回合 + 完成后把报告软中断回父」。子 agent 自己也带
+spawn 工具 → 递归（受深度封顶）。确定性 fanout 不受影响，仍可被 swarm agent 当工具调。
+"""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+from typing import Any
+
+from langchain_core.tools import tool
+
+from agentic_studio.infra.swarm.registry import AgentRegistry, SpawnDenied
+
+
+class SwarmRuntime:
+    """一个 swarm 的运行期：建/登记成员、受控 spawn-and-run、完成报告回传。"""
+
+    def __init__(
+        self,
+        *,
+        base_dir: str,
+        skills_root: str,
+        model: str,
+        capabilities: tuple[str, ...] = (),
+        corpus_dir: str | None = None,
+        max_depth: int = 5,
+    ) -> None:
+        self.registry = AgentRegistry(max_depth=max_depth)
+        self.base_dir = base_dir
+        self.skills_root = skills_root
+        self.model = model
+        self.capabilities = list(capabilities)
+        self.corpus_dir = corpus_dir
+        self._threads: list[threading.Thread] = []
+
+    def _workspace(self, sid: str) -> str:
+        return str(Path(self.base_dir) / f"write-{sid}")
+
+    def open_root(self, session_id: str) -> Any:
+        """建并登记 root（coordinator）会话；swarm_id = 自身 id。"""
+        return self._build(session_id, parent_id=None, swarm_id=session_id)
+
+    def _build(self, session_id: str, *, parent_id: str | None, swarm_id: str) -> Any:
+        from agentic_studio.session import build_chat_session
+
+        sess = build_chat_session(
+            self._workspace(session_id), self.model, skills_root=self.skills_root,
+            capabilities=self.capabilities, corpus_dir=self.corpus_dir,
+            session_id=session_id, extra_tools=self._tools_for(session_id),
+        )
+        self.registry.register(session_id, handle=sess, parent_id=parent_id, swarm_id=swarm_id)
+        return sess
+
+    def _tools_for(self, self_id: str) -> list:
+        """绑定到 self_id 的 swarm 工具（spawn 会真正建+跑子 agent）。"""
+
+        @tool
+        def spawn_agent(scope: str) -> str:
+            """派生一个子 agent 去完成 scope 描述的子任务（受深度上限）。它会自动运行，
+            完成后把报告发回给你（你在下次安全点收到）。返回子 agent id。"""
+            try:
+                cid = self.spawn(self_id, scope)
+            except SpawnDenied as e:
+                return f"派生被拒：{e}"
+            return f"已派生 {cid}（自动运行中，完成后报告会发回给你）"
+
+        @tool
+        def send_message(to: str, text: str) -> str:
+            """给某个 agent（按 id）发私信，下次安全点送达、不打断其工作。"""
+            ok = self.registry.dm(to, text, source=self_id)
+            return "已发送" if ok else f"目标 {to} 不存在或不可达"
+
+        @tool
+        def list_agents() -> str:
+            """列出本 swarm 的 agent（id / 深度 / 状态）。"""
+            me = self.registry.get(self_id)
+            sid = me.swarm_id if me else self_id
+            rows = [f"{e.session_id}  d{e.depth}  {e.lifecycle}" for e in self.registry.list(sid)]
+            return "\n".join(rows) or "（无）"
+
+        return [spawn_agent, send_message, list_agents]
+
+    def spawn(self, parent_id: str, scope: str) -> str:
+        """受控 spawn-and-run：深度封顶 → 建子会话 → 后台跑一回合 → 完成报告回父。返回子 id。"""
+        if not self.registry.can_spawn(parent_id):
+            raise SpawnDenied(f"spawn 深度超限（max_depth={self.registry.max_depth}）")
+        parent = self.registry.get(parent_id)
+        swarm_id = parent.swarm_id if parent else parent_id
+        child_id = f"{parent_id}-c{len(self.registry.children(parent_id))}"
+        self._build(child_id, parent_id=parent_id, swarm_id=swarm_id)
+        self.registry.set_lifecycle(child_id, "running")
+        t = threading.Thread(
+            target=self._run_and_report, args=(child_id, parent_id, scope), daemon=True
+        )
+        t.start()
+        self._threads.append(t)
+        return child_id
+
+    def _run_and_report(self, child_id: str, parent_id: str | None, scope: str) -> None:
+        child = self.registry.get(child_id)
+        try:
+            chunks: list[str] = []
+            for ev in child.handle.prompt(scope):
+                if ev.type == "text_delta":
+                    chunks.append(ev.text)
+                elif ev.type == "error":
+                    chunks.append(f"[error] {ev.text}")
+            report = "".join(chunks).strip() or "（无文本输出）"
+            self.registry.set_lifecycle(child_id, "completed")
+        except Exception as e:  # noqa: BLE001 —— 失败也要回报，不静默
+            report = f"[失败] {type(e).__name__}: {e}"
+            self.registry.set_lifecycle(child_id, "failed")
+        if parent_id:  # 完成报告软中断回父（jcode 完成报告策略）
+            self.registry.dm(parent_id, f"子 agent {child_id} 完成报告：{report}", source=child_id)
+
+    def join(self, timeout: float | None = None) -> None:
+        for t in list(self._threads):
+            t.join(timeout)
+
+    def close(self) -> None:
+        for e in self.registry.list():
+            try:
+                e.handle.close()
+            except Exception:  # noqa: BLE001
+                pass

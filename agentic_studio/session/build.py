@@ -69,6 +69,7 @@ def build_chat_session(
     corpus_dir: str | None = None,
     session_id: str = "chat",
     system_prompt: str | None = None,
+    extra_tools: Sequence[Any] | None = None,
 ) -> SessionEngine:
     """通用 runtime 对话会话（统一 workspace），**不绑死任何 plugin**（工程规范 §13）。
 
@@ -92,6 +93,7 @@ def build_chat_session(
     tools, closers = build_capability_tools(
         skills_root, workspace_root, model, capabilities, full_body=False
     )
+    tools = list(tools) + list(extra_tools or [])  # swarm/其它运行期工具（如 spawn_agent）
     mounts = {"/skills": str(skills_root)}
     if corpus_dir:
         mounts["/corpus"] = corpus_dir
