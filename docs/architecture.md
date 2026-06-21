@@ -136,6 +136,8 @@ GroundedWrite（第二部分）是这套出发点的第一个落地——文档/
 
 **不变量 1（能力）：单一产品能力 grounded-write。** 平台层是 workspace-based agent runtime（会话隔离、workspace-as-state、工具路由、skill 加载、checkpoint/resume）；其上只承载一个产品能力——基于资料搜集的写作。不存在并列的 write/modify/fill 模式或 gen/edit 家族；给定大纲即 fill 档、不给即 write 档、给定已有稿即 modify 档，皆为同一能力按**输入与配置**的变形。`deepresearch` / `专著` / `data-analysis` 等是 preset。
 
+> **【2026-06-21 修订】本不变量已被多能力平台超越。** 项目自 [`engineering.md`](engineering.md) §13（用户定调）起转向三层 runtime/能力/plugin；[`docs/harness.md`](harness.md)（通用 harness）进一步把承载单位统一为 `UnitManifest`/`UnitRegistry`（已实现，见 `core/unit.py`）。grounded-write 现为**众多功能之一**（一个 `/` 命令式 workflow），metric-query 是第二个能力。本不变量保留其历史论证价值（单一能力带来的控制论锐度），但**现行平台架构以 harness.md 为准**。
+
 **不变量 2（控制形状）：递归的「承诺-纠偏」树 + 稀疏人环；常见实例为宏观开环 + 中-微闭环。** 闭环是认识论强制（§2.2、§2.3），非风格选择。任何「先求完备计划」的设计被拒绝。
 
 **不变量 3（边界即设计）：每节点的两条局部规则是核心设计对象。** 每节点的信息地平线（计划到此即承诺）与人环 flag 的落点（＝判断队列入队判据）必须被显式设计与论证，不能默认（§2.5）。

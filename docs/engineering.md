@@ -269,6 +269,12 @@ SessionSpec:
 
 > 本节是对 §12 形态的一次**架构收口**（用户定调：runtime/harness 是更高抽象；grounded-writing
 > 是一个类似 `/` 命令的 workflow；意图理解的维度（年份/地区）不得写进能力层——不是所有任务都有）。
+>
+> **【2026-06-21 后续】§13 的注册机制已统一并实现于 [`docs/harness.md`](harness.md)。**
+> `CAPABILITY_TOOLSETS` 与 `core.workflow.WorkflowRegistry` 两套已合并为单一
+> `core.unit.UnitRegistry`（capability/workflow/plugin 三类同表）；挂载=可见、plugin 作
+> provider、cli `--capabilities` 均已落地（53 测试绿，未动 grounded-write 内核）。本节描述的
+> 思想仍成立，**实现细节以 harness.md 为准**。
 
 ### 13.1 三层（调用形态：`/<能力> @<plugin> <自然语言需求>`）
 - **runtime（`workflows/chat_runtime.py`）**：通用对话 harness。**session 不绑定任何 plugin/领域**；
