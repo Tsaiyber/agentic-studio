@@ -12,6 +12,8 @@
 from __future__ import annotations
 
 import asyncio
+import re
+import shutil
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -72,21 +74,36 @@ class SessionManager:
         capabilities: list[str] | None = None,
         corpus: str | None = None,
     ) -> _Engine:
-        """取已开会话；没有则 `build_chat_session` 建一个（构造含 Mirage，须在工作线程里调用）。"""
+        """取已开会话；没有/配置变了则 `build_chat_session` 重建。
+
+        **重建判据**：传入的 model 或 capabilities 与已开实例不同 → 关旧建新（= 模型切换 /
+        能力启停经 WS payload 自然生效）。构造含 Mirage，须在工作线程里调用（非事件循环）。
+        """
+        caps = capabilities or resolve_units(self.skills_root)[0]
+        mdl = model or self.default_model
         with self._guard:
             holder = self._open.get(sid)
             if holder is not None:
-                return holder
-        caps = capabilities or resolve_units(self.skills_root)[0]
-        mdl = model or self.default_model
+                same_model = model is None or holder.model == mdl
+                same_caps = capabilities is None or holder.capabilities == caps
+                if same_model and same_caps:
+                    return holder
+                stale = self._open.pop(sid)  # 配置变了 → 摘掉旧的，锁外关闭+重建
+            else:
+                stale = None
+        if stale is not None:
+            try:
+                stale.engine.close()
+            except Exception:  # noqa: BLE001
+                pass
         engine = build_chat_session(
             self.workspace_for(sid), mdl, skills_root=self.skills_root,
             capabilities=caps, corpus_dir=corpus, session_id=sid,
         )
         holder = _Engine(engine, mdl, caps)
         with self._guard:
-            self._open.setdefault(sid, holder)
-            return self._open[sid]
+            self._open[sid] = holder
+            return holder
 
     def get(self, sid: str) -> _Engine | None:
         return self._open.get(sid)
@@ -105,11 +122,18 @@ class SessionManager:
             self.close(sid)
 
 
+_SID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
 class CreateSession(BaseModel):
     session_id: str
     title: str = ""
     model: str | None = None
     capabilities: list[str] | None = None
+
+
+class PatchSession(BaseModel):
+    title: str
 
 
 def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAPI:
@@ -138,6 +162,11 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
         if target != root and root not in target.parents:
             raise HTTPException(status_code=400, detail="path escapes workspace")
         return root, target
+
+    def _safe_sid(sid: str) -> str:
+        if not _SID_RE.match(sid):
+            raise HTTPException(status_code=400, detail="invalid session id")
+        return sid
 
     @app.get("/health")
     def health() -> dict:
@@ -188,6 +217,30 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
     def raw(sid: str, path: str) -> FileResponse:
         _root, p = _safe_path(sid, path)
         return FileResponse(str(p))
+
+    @app.get("/sessions/{sid}/history")
+    def history(sid: str) -> dict:
+        """会话可见对话历史（续跑后供 UI 回放）。同步端点跑在 threadpool，
+        引擎构造里的 asyncio.run 在此线程安全。"""
+        holder = mgr.open(_safe_sid(sid))
+        return {"history": holder.engine.history()}
+
+    @app.patch("/sessions/{sid}")
+    def rename_session(sid: str, body: PatchSession) -> dict:
+        ws = mgr.workspace_for(_safe_sid(sid))
+        if not Path(ws).is_dir():
+            raise HTTPException(status_code=404, detail="no such session")
+        write_session_meta(ws, sid, title=body.title)
+        return {"session_id": sid, "title": body.title}
+
+    @app.delete("/sessions/{sid}")
+    def delete_session(sid: str) -> dict:
+        """关闭会话并删除其 workspace（含稿件/证据/线程态）。不可逆。"""
+        mgr.close(_safe_sid(sid))
+        ws = Path(mgr.workspace_for(sid))
+        if ws.is_dir():
+            shutil.rmtree(ws, ignore_errors=True)
+        return {"deleted": sid}
 
     @app.websocket("/sessions/{sid}/chat")
     async def chat(ws: WebSocket, sid: str) -> None:
