@@ -240,6 +240,28 @@ async function send(): Promise<void> {
   }
 }
 
+// ---------------- @files ----------------
+async function attachFile(f: File): Promise<void> {
+  if (!activeSid) {
+    addMessage("error", "请先选择会话再附加文件");
+    return;
+  }
+  const fd = new FormData();
+  fd.append("file", f);
+  try {
+    const r = await fetch(`${ENGINE}/sessions/${activeSid}/attach`, { method: "POST", body: fd });
+    if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+    const data = await r.json();
+    const input = el<HTMLTextAreaElement>("input");
+    const hint = `（附件：${data.path}，请先 read_file 阅读）`;
+    input.value = input.value ? `${input.value}\n${hint}` : hint;
+    input.focus();
+    loadFiles(""); // 刷新树，显示 attachments/
+  } catch (e: any) {
+    addMessage("error", "上传失败：" + String(e?.message ?? e));
+  }
+}
+
 // ---------------- workspace ----------------
 async function loadFiles(path: string): Promise<void> {
   if (!activeSid) return;
@@ -293,6 +315,13 @@ async function viewFile(path: string): Promise<void> {
 window.addEventListener("DOMContentLoaded", async () => {
   el("new-session").addEventListener("click", newSession);
   el("ws-refresh").addEventListener("click", () => loadFiles(""));
+  const fileInput = el<HTMLInputElement>("file-input");
+  el("attach").addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => {
+    const f = fileInput.files?.[0];
+    if (f) attachFile(f);
+    fileInput.value = "";
+  });
   el("composer").addEventListener("submit", (e) => {
     e.preventDefault();
     send();

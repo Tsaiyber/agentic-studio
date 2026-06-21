@@ -19,7 +19,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import (
+    FastAPI,
+    File,
+    HTTPException,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -241,6 +248,18 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
         if ws.is_dir():
             shutil.rmtree(ws, ignore_errors=True)
         return {"deleted": sid}
+
+    @app.post("/sessions/{sid}/attach")
+    async def attach(sid: str, file: UploadFile = File(...)) -> dict:
+        """把文件存进 workspace 的 attachments/（落在 VFS `/attachments/<name>`，
+        agent 经 read_file 即可阅读）。返回供前端插入消息的 VFS 路径（§7 @文件）。"""
+        root = Path(mgr.workspace_for(_safe_sid(sid)))
+        adir = root / "attachments"
+        adir.mkdir(parents=True, exist_ok=True)
+        name = Path(file.filename or "file").name  # 只取文件名，防路径穿越
+        dest = adir / name
+        dest.write_bytes(await file.read())
+        return {"path": f"/attachments/{name}", "name": name, "size": dest.stat().st_size}
 
     @app.websocket("/sessions/{sid}/chat")
     async def chat(ws: WebSocket, sid: str) -> None:
