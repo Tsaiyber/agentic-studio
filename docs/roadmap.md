@@ -1,0 +1,146 @@
+# 路线图
+
+本文汇总已成形的待建项。设计依据见 [architecture.md](architecture.md)，承载机制见 [platform.md](platform.md)，实现现状见 [engineering.md](engineering.md)；本文不重述设计，仅记录“建什么、为何建、依赖、状态”。
+
+状态取值：已建（as-built）、设计已定（待实现）、待设计。
+
+---
+
+## 1. 已建快照（as-built，2026-06-22）
+
+- **grounded-write 内核**：研究子环、递归 fanout、写作微环、number_check 数字护栏、figures/tables 确定性渲染、判断队列。
+- **能力与 plugin**：`grounded-writing`、`metric-query`；首个 plugin `cropland-spatiotemporal`（端到端验证）。
+- **检索与数据**：三粒度检索（bge-m3 加 MMR）、DB 双通道（run_sql 与 MetricStore 安全中介）。
+- **平台**：单一 `UnitRegistry`、挂载即可见、持久会话（SqliteSaver）。
+- **多 agent**：确定性 fanout（既有）加动态 swarm（registry / runtime / plan / conflict / worktree）、provider 模型目录、软中断、工具人审闸。
+- **入口与分发**：CLI（含 `serve`/`repl`/`swarm`）、引擎 API（FastAPI REST+WS）、Tauri 外壳骨架、PyInstaller 打包验证（87MB exe）。
+
+---
+
+## 2. 待建项
+
+每项格式为：动机 / 落点 / 依赖 / 状态。
+
+### A. 承载与契约
+
+- **A1 能力可见性纪律落地**
+  动机：落实“agent 只访问能力级动作”（architecture.md 不变量 9）。
+  落点：审查现有能力，确认仅暴露能力级动作；为新能力增加 lint（实现细节不得注册为 tool）。
+  依赖：无。状态：设计已定（轻量）。
+
+- **A2 plugin 与 workflow 的绑定契约**
+  动机：支持“plugin 注入匹配的 workflow 骨架”（platform.md §1），当前为隐式假设。
+  落点：`UnitManifest` 增加 `targets`（plugin 声明注入哪些 workflow 骨架）；workflow 校验 plugin 是否提供所需填充（datasource / outline / compute spec / output spec）。
+  依赖：无。状态：设计已定。
+
+- **A3 运行期动态编排多个 plugin**
+  动机：一个 workflow 由多个领域 plugin 组成（如空间数据分析）。
+  落点：workflow 在运行期发现并组织多个 plugin，替代装配期固定 `composes` 的单 plugin 模式。
+  依赖：A2。状态：待设计。
+
+### B. workflow 骨架
+
+- **B1 数据计算骨架与受控计算 sandbox**
+  动机：第二种 workflow 骨架（了解数据 → 组织数据 → 组织计算环境 → 计算 → 输出，platform.md §1）；首个领域为水库库容计算。
+  落点：数据计算骨架的阶段编排；受控计算 sandbox（隔离环境，无 DSN / env / 网络，仅运行纯计算并读取已组织数据，落于权限围栏第 3 道，platform.md §8.2）——区别于打开 `allow_exec`。
+  依赖：A2（plugin 绑定）。状态：待设计（含安全设计）。
+
+- **B2 计算 grounding**
+  动机：计算骨架的交付级 grounding 形态（architecture.md 不变量 4）：结果 ⊆ 计算 ⊆ 输入，过程可复现、构造即有据。
+  落点：记录公式 / 代码 / 输入 / 计算环境；将 number_check 的“确定性、构造即有据”哲学扩展到计算溯源。
+  依赖：B1。状态：待设计。
+
+### C. 执行与多 agent
+
+- **C1 execution_mode 真实 enforcement**
+  动机：当前 guarded / scripted 为占位（platform.md §8.1）。
+  落点：定义 guarded 的强制工序集；接通 scripted 的 `graph_factory`；平台拒绝“声明强约束却走全自主路径”的装配。
+  依赖：guarded 工序集的定义。状态：设计已定（部分待设计）。
+
+- **C2 swarm 接入 server**
+  动机：使桌面应用可启动 swarm（CLI 已打通）。
+  落点：`server/app.py` 增加 swarm 的 REST / WS 接线。
+  依赖：无。状态：设计已定。
+
+- **C3 autonomous 会话默认注入 swarm 工具**
+  动机：普通自治会话可直接使用 spawn 等能力。
+  落点：`build_chat_session` 已支持 `extra_tools`，增加开关。
+  依赖：无。状态：设计已定（轻量）。
+
+### D. 生态接轨
+
+- **D1 MCP-backed capability adapter**
+  动机：与主流工具挂载标准 MCP 接轨，使外部生态的 MCP server 可无缝挂载（不止挂自写能力）。
+  落点：新增一类 capability，其实现为 MCP client；包装为 `UnitManifest`(kind=capability) 挂入同一注册表。底层 LangGraph 与 Claude API 已支持 MCP connector。
+  依赖：无。状态：待设计。
+
+### E. 学习与评测基础设施
+
+- **E1 trajectory recorder**
+  动机：结构化记录决策轨迹，服务后续学习与证伪实验；主流共识为“厚度转向基础设施”。
+  落点：订阅 `SessionEvent` 加判断队列裁决加人介入，落为结构化轨迹（observation → action → outcome → 人裁决）。轨迹中最高价值的监督信号由检索 / 证据 / 验证 / 判断队列产出。
+  依赖：无。状态：设计已定。
+
+- **E2 评测与监控层**
+  动机：当前仅有轻量溯源，评测与监控薄弱。
+  落点：faithfulness 回归指标、判断队列质量度量、成本追踪。
+  依赖：E1（部分）。状态：待设计。
+
+- **E3 核心假设的证伪实验**
+  动机：验证项目的核心主张——draft-first、判断队列、人在环采样是否真正提升可操作复杂度上限（architecture.md §6）。这是当前最大的未决风险，战略优先级最高。
+  落点：对照实验（对同一复杂任务开启/关闭 draft-first 与判断队列，测量人付出的判断次数与时间、产出可交付度）。
+  依赖：E1（轨迹数据）。状态：待设计。
+
+### F. 装配与持久化
+
+- **F1 build(SessionSpec) 全装配**
+  动机：完整的声明式装配与续跑（platform.md §10）。
+  落点：组合递归并入、资源懒建、续跑全接线。
+  依赖：无。状态：设计已定。
+
+- **F2 分层记忆统一接口**
+  动机：短期 / 工作 / 长期三层记忆当前各自为政（platform.md §9）。
+  落点：统一读写接口；跨会话长期记忆先设计后建。
+  依赖：无。状态：待设计。
+
+### G. 桌面与分发
+
+- **G1 桌面应用 P1–P4**
+  动机：交付桌面形态（前端、权限审批 UI、@文件）。
+  落点：`desktop/` 前端与 Rust 外壳。
+  依赖：C2（swarm 接入）为可选增强。状态：进行中（骨架已建）。
+
+- **G2 fastembed-rs 瘦身**
+  动机：移除 torch 以缩减分发体积（可行性已验证，见 packaging.md §2）。
+  落点：经 PyO3 封装 bge-m3，替换 `infra/corpus/embed.py` 的 Embedder 后端，重算语料并验证 R@5。
+  依赖：无。状态：设计已定。
+
+- **G3 打包与 bundle 打磨**
+  动机：可分发的 exe。
+  落点：PyInstaller sidecar 加 Tauri bundle（图标、自更新）。
+  依赖：G2（瘦身后）。状态：进行中。
+
+---
+
+## 3. 依赖与建议顺序
+
+```
+E1 trajectory recorder ──▶ E3 证伪实验（战略最高）
+                       └─▶ E2 评测监控
+
+A2 plugin↔workflow 绑定 ──▶ B1 数据计算骨架+受控 sandbox ──▶ B2 计算 grounding
+                        └─▶ A3 多 plugin 编排
+
+A1 能力可见性纪律（独立，轻量）
+D1 MCP adapter（独立）
+C1/C2/C3 执行与 swarm 接线（独立）
+F1/F2 装配与记忆（独立）
+G1/G2/G3 桌面与分发（独立线）
+```
+
+建议分批：
+
+- **近期（低成本、解锁后续或纠正纪律）**：A1（可见性纪律）、A2（绑定契约）、E1（轨迹记录，是 E3 与未来学习的前提）。
+- **中期（产品扩展与生态）**：B1+B2（数据计算骨架，依赖 A2）、D1（MCP 接轨）、C1（执行模式 enforcement）。
+- **战略（验证核心主张）**：E3（证伪实验，依赖 E1）——优先级最高，应尽早安排可独立测的小规模版本，不必等全链路就绪。
+- **交付线（可并行）**：G1–G3 桌面与分发、C2/C3 swarm 接入。

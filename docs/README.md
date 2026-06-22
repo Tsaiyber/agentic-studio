@@ -9,10 +9,11 @@ agentic-studio 是一个基于工作区（workspace-based）的 agent runtime / 
 | 文档 | 内容 | 适用读者 |
 |---|---|---|
 | [architecture.md](architecture.md) | 设计依据：北极星指标、控制论地基、架构不变量 | 需理解设计根据者、外部评审 |
-| [platform.md](platform.md) | 平台如何承载功能：三层模型、统一契约与注册表、执行模式、权限围栏、横切服务 | 新增能力或 plugin 者 |
+| [platform.md](platform.md) | 平台如何承载功能：系统骨架（两根正交主轴）、统一契约与注册表、执行模式、权限围栏、横切服务 | 新增能力或 plugin 者 |
 | [engineering.md](engineering.md) | 实现现状（as-built）：代码分层、模块清单、子系统、CLI、测试、依赖 | 修改代码者 |
 | [multi-agent.md](multi-agent.md) | 多 agent 组织：确定性 fanout 与动态 swarm 并存 | 实现并行或协作任务者 |
 | [packaging.md](packaging.md) | 桌面分发：Tauri 外壳 + Python 引擎 sidecar 打包 | 构建可执行程序者 |
+| [roadmap.md](roadmap.md) | 待建项与优先级：承载契约、workflow 骨架、生态接轨、学习与评测基础设施 | 规划与排期者 |
 | [legacy/](legacy/README.md) | 历史归档（2026-06-22 重写前的旧文档） | 查阅设计沿革 |
 
 建议阅读顺序：首次阅读按 architecture → platform → engineering；仅需修改某一子系统时，直接查阅 engineering 对应章节。

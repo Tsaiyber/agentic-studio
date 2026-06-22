@@ -1,6 +1,6 @@
 # 多 agent 组织：确定性 fanout 与动态 swarm 并存
 
-本文定义 agentic-studio 的多 agent 组织。核心立场：动态多 agent 应当引入，但不取代现有的确定性 fanout——两条路径均需保留，且各自的适用场景与边界需明确划分。设计借鉴 jcode（[[reference-jcode-architecture]]，位于 `../jcode`），并映射到本项目的 deepagents / Mirage / Python 栈，服从既有 harness（[platform.md](platform.md) §7 的 `execution_mode` 三档与四道权限围栏）。
+本文定义 agentic-studio 的多 agent 组织。核心立场：动态多 agent 应当引入，但不取代现有的确定性 fanout——两条路径均需保留，且各自的适用场景与边界需明确划分。设计借鉴 jcode（[[reference-jcode-architecture]]，位于 `../jcode`），并映射到本项目的 deepagents / Mirage / Python 栈，服从既有 harness（[platform.md](platform.md) §8 的 `execution_mode` 三档与四道权限围栏）。
 
 最近更新：2026-06-22。状态：机制已实现并测试，部分接线为 target（§5）。
 
@@ -48,7 +48,7 @@
 `spawn_agent(scope, model?, mode?)` 经 `build_chat_session` 建立子 session，登记父边、swarm_id 与 depth。
 
 - 深度与预算封顶（对应 jcode 的 MAX_DEPTH=5 与本项目的第 4 道围栏）：runaway spawn 是首要风险，须硬封顶。
-- 仅在 autonomous 档可用；guarded / scripted 仅可走 B（受控 fanout，禁止裸 spawn，platform §7.2）。
+- 仅在 autonomous 档可用；guarded / scripted 仅可走 B（受控 fanout，禁止裸 spawn，platform §8.2）。
 - 子 session 复用现有的 Mirage workspace 与 SqliteSaver（每 session 隔离 VFS 与线程态）。
 
 ### 2.4 通信
@@ -82,7 +82,7 @@ DM、broadcast、channel、共享 context key 全部经 §2.1 的软中断投递
 ## 4. 与既有 harness 的关系
 
 - **execution_mode**：autonomous 可使用 swarm（spawn 与通信）；guarded / scripted 仅受控 fanout（B），禁止裸 spawn。
-- **四道权限围栏**（platform §7.2）框定 swarm：挂载集、policy 门、sandbox、预算与深度上限（spawn 树的封顶即第 4 道）。
+- **四道权限围栏**（platform §8.2）框定 swarm：挂载集、policy 门、sandbox、预算与深度上限（spawn 树的封顶即第 4 道）。
 - **UnitRegistry**：swarm 能力作为一个 capability 单元（spawn / dm / plan 工具集加 SKILL.md policy）。
 - **判断队列**：复用 §2.1 的软中断注入；GATE② 与 agent 间通信共用同一投递通道。
 

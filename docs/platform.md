@@ -1,8 +1,8 @@
 # 平台：功能承载机制
 
-本文记录 agentic-studio 通用 runtime / harness 的平台设计：一个领域无关的平台如何承载功能（capability / workflow / plugin），涵盖统一的注册与挂载、功能契约、组合与领域派生、执行模式与权限、横切服务。
+本文记录 agentic-studio 通用 runtime / harness 的平台设计：一个领域无关的平台如何承载功能（capability / workflow / plugin），涵盖系统骨架、统一契约与注册表、组合与领域派生、执行模式与权限、横切服务。
 
-文档关系：[architecture.md](architecture.md) 论述设计依据（地基与不变量）；本文论述平台的功能承载机制；[engineering.md](engineering.md) 给出各机制的实现位置。
+文档关系：[architecture.md](architecture.md) 论述设计依据（地基与不变量）；本文论述平台的功能承载机制；[engineering.md](engineering.md) 给出各机制的实现位置；[roadmap.md](roadmap.md) 汇总待建项。
 
 范围边界：本文仅论述平台。单个功能内部如何实现、如何保证质量（grounding、保真、判断队列）属于功能自身的职责，与平台正交（见 architecture.md §5）。
 
@@ -10,17 +10,68 @@
 
 ---
 
-## 1. 三层模型：runtime / 功能单位 / plugin
+## 1. 系统骨架：两根正交主轴
 
-调用形态为 `/<功能> @<plugin> <自然语言需求>`。
+系统的组织可分解为两根正交的主轴，外加三条横切原则。将二者混为一条线（例如把 swarm 当作比 workflow 更高的承载层）会导致概念混乱，应予避免。
 
-- **runtime（平台）**：领域无关的对话 harness，提供横切服务（§8），持有注册表，负责装配。未挂载任何功能时即为普通对话 agent；session 不绑定任何 plugin 或领域，系统提示为薄 runtime 约定（VFS 约定、`/x @y` 消息约定、诚实底线）。
+### 轴一·承载（系统由什么组成）
+
+```
+tool  ⊂  capability  ⊂  workflow        plugin（横切：定义/注入 workflow，被 workflow 消费）
+```
+
+- **tool**：最小构件（一个能力级动作 / langchain tool）。是 capability 的组成，本身不进注册表。
+- **capability**：一组 tool 加 prompt policy 加资源；原子，或带内部循环。
+- **workflow**：编排若干 capability 的骨架。
+- **plugin**：领域 provider，定义或注入 workflow，并被 workflow 消费。
+
+### 轴二·执行（运行时如何跑）
+
+包含两个耦合但可独立变化的子维度：
+
+- **确定性来源**：声明式 ↔ 涌现式（结构来自 plugin 或私有图，抑或由 agent 在运行中涌现）。
+- **并发形态**：单 agent → 确定性 fanout → 动态 swarm。
+- `execution_mode`（autonomous / guarded / scripted）是二者常用组合的命名。
+
+两轴正交的判据：同一 workflow 既可声明式地跑确定性 fanout（scripted），也可涌现式地让内部能力自主 spawn（autonomous）。承载（是什么）与执行（如何跑）独立变化，故应分两根轴推理，而非叠成一条阶梯。
+
+### workflow 这一层的内部结构：骨架 × 领域
+
+workflow 不是单一实体，而是“任务模式骨架 × 领域填充”的二维结构：
+
+- **骨架（任务认知模式，数量有限）**：每种骨架定义自身的阶段序列与 grounding 形态。
+  - grounded-writing：研究子树加写作子树（检索密集）。
+  - 数据计算：了解数据 → 组织数据 → 组织计算环境 → 计算 → 输出结果（计算密集）。
+  - 未来可扩展：调研、转换/迁移、监控等。
+- **领域（plugin，数量无限）**：注入骨架所需的领域填充（datasource、outline、scope schema、compute spec、output spec）。
+  - 耕地时空 → 注入 grounded-writing；水库库容计算 → 注入 数据计算。
+
+### 驱动规律：plugin 的有无决定声明式还是涌现式
+
+- 存在匹配的领域 plugin：结构已知，workflow 声明式执行（scripted / guarded），workflow 自身较薄（仅为编排骨架）。
+- 无领域 plugin：结构未知，workflow 涌现式执行（autonomous），agent 自主规划，workflow 自身较厚。
+
+因此“plugin 有无”是 `execution_mode` 在“确定性来源”子维度上的主要选择依据。现有两个实例印证此规律：`grounded-write @cropland` 为声明式（`run_brief` 读 plugin 的 outline.yaml 逐节取数），`deepresearch` 为涌现式（agent 自主决定研究结构）。
+
+### 三条横切原则（不属任一轴，约束全局）
+
+1. **能力可见性边界**（architecture.md 不变量 9）：agent 仅访问能力级动作，实现细节不上升为 agent 可见的 tool。区分的是层次（能力级与实现级），而非名词（capability 与 tool）。
+2. **grounding 形态随骨架而变**（architecture.md 不变量 4 的细化）：写作骨架为保真重读来源；计算骨架为可复现计算与溯源。同一原则（交付级可追溯）在不同认知模式下取不同形态。
+3. **权限四围栏**（§8.2）横切所有执行。
+
+---
+
+## 2. 三层视角：runtime / 功能单位 / plugin
+
+§1 从维度分解系统；本节从运行视角看三类参与者。调用形态为 `/<功能> @<plugin> <自然语言需求>`。
+
+- **runtime（平台）**：领域无关的对话 harness，提供横切服务（§9），持有注册表，负责装配。未挂载任何功能时即为普通对话 agent；session 不绑定任何 plugin 或领域，系统提示为薄 runtime 约定（VFS 约定、`/x @y` 消息约定、诚实底线）。
 - **功能单位（Unit）**：被承载的对象，分三类 `kind`：
-  - **capability**：一组工具加 prompt 片段加资源需求，可为原子操作或带内部循环（“开闭环”属其内部实现）。例如 `grounded-writing`、`metric-query`。
-  - **workflow**：编排单位，组合若干 capability；按 `execution_mode` 分三档（§7）。例如 `grounded-write`（驱动器）、`deepresearch`。
+  - **capability**：一组工具加 prompt 片段加资源需求，可为原子操作或带内部循环。例如 `grounded-writing`、`metric-query`。
+  - **workflow**：编排单位，组合若干 capability；按 `execution_mode` 分三档（§8）。例如 `grounded-write`（驱动器）、`deepresearch`。
   - **plugin**：领域包，作为 provider——本身不直接运行，而是注册或派生 capability / workflow 并提供领域知识。例如 `cropland-spatiotemporal`。
 
-## 2. 统一功能契约：UnitManifest
+## 3. 统一功能契约：UnitManifest
 
 平台承载功能的核心是一份统一契约：任何被承载的对象均声明同一份 manifest，平台仅依据该契约装配，不关心内部实现。定义于 `core/unit.py`（纯 Pydantic，可序列化）。
 
@@ -30,21 +81,22 @@ class UnitManifest(BaseModel):
     kind: UnitKind                     # capability | workflow | plugin
     version: str = "0.1.0"
     description: str = ""
-    execution_mode: ExecutionMode = AUTONOMOUS   # 自治档（§7）
+    execution_mode: ExecutionMode = AUTONOMOUS   # 自治档（§8）
     # 承载声明（平台据此装配）
     tools: list[str] = []              # capability 提供的工具
     prompt_fragment: str | None = None # 注入系统提示的 policy 片段（即能力 SKILL.md）
     resources: list[ResourceNeed] = [] # 所需服务资源（db / corpus / vfs，懒建）
     routing: str | None = None         # 路由键（默认为 name）
     # 组合与派生
-    composes: list[str] = []           # workflow：组合哪些 capability（§5）
-    graph_factory: str | None = None   # scripted 模式下的私有子图引用（§7）
-    provides: list[str] = []           # plugin：注册或派生哪些功能（§6）
+    composes: list[str] = []           # workflow：组合哪些 capability（§6）
+    graph_factory: str | None = None   # scripted 模式下的私有子图引用（§8）
+    provides: list[str] = []           # plugin：注册或派生哪些功能（§7）
+    # targets: list[str] = []          # target：plugin 声明注入哪些 workflow 骨架（§1，见 roadmap A2）
 ```
 
 契约与代码分离：manifest 可序列化（声明层，进入注册表与 `.session.json`），工具与工厂为代码（实现层，位于功能包内）。此分离使“挂载了哪些功能”可记录、可续跑、可审计。
 
-## 3. 统一注册表：UnitRegistry
+## 4. 统一注册表：UnitRegistry
 
 平台以单一注册表装载全部功能单位（capability、workflow、plugin 同表），定义于 `core/unit.py::UnitRegistry`。注册来源有两类：
 
@@ -53,18 +105,18 @@ class UnitManifest(BaseModel):
 
 > 设计沿革：该机制替代了历史上的两套实现（`CAPABILITY_TOOLSETS` 工具集工厂与 `core.workflow` 的 manifest）。2026-06-21 合并为单一注册表，53 项测试通过，未改动 grounded-write 内核。
 
-## 4. 挂载与可见性
+## 5. 挂载与可见性
 
 - **挂载（mount）**：本会话实际注入了哪些功能（工具进入 `create_deep_agent(tools=…)`，prompt 片段进入系统提示）。
 - **可见（visible）**：`list_skills` 可列出、`launch_skill` 可拉起。
 
 平台令“挂载即可见”。`list_skills` 与 `launch_skill` 仅展示当前会话已挂载（已注入工具）的功能。历史缺陷为：SKILL.md 挂在 `/skills` 即可见，但工具是否注入由另一条列表决定，二者错位导致 agent 拉起一个无法调用其工具的功能。修正方式为：可见性由注册表与已挂载集合共同决定，不再仅依据目录中是否存在文件。
 
-## 5. 组合：workflow 组合 capability
+## 6. 组合：workflow 组合 capability
 
 workflow 单位通过 `composes: [capability 名…]` 声明组合；装配器将被组合 capability 的工具与 prompt 片段并入会话。例如，一个“调研加写作”的 workflow 声明 `composes: ["research", "grounded-write"]`，会话即同时具备两者的工具，policy 片段叠加。
 
-## 6. plugin 作为 provider
+## 7. plugin 作为 provider
 
 plugin 通过 `provides` 注册领域功能（将领域 capability / workflow 加入注册表），并提供领域知识（SKILL、outline、style、datasource）。更换 plugin 即更换领域。
 
@@ -72,11 +124,13 @@ plugin 通过 `provides` 注册领域功能（将领域 capability / workflow �
 - **领域派生**：plugin 提供与通用功能同名或同角色的功能以覆盖之（如 cropland 专用绘图覆盖通用绘图）。在平台层面即“注册表中同名功能，plugin 版本优先”（`register(override=True)`）。此处不引入复杂的合并或继承引擎；若出现复杂覆盖需求再行评估。
 - 现有的 `outline.yaml`（大纲与 scope schema）、`datasource.yaml`（数据源）、`style.md`（文风）即领域知识的落地形式。`datasource.yaml` 中的 `dsn_env` 被读出并登记进 manifest 的 `resources`（懒连接）。
 
-## 7. 执行模式、自治档与权限围栏
+plugin 与 workflow 的关系是双向的：plugin 可定义或派生 workflow（经 `provides`），workflow 亦可消费一个或多个 plugin 的填充。当前实现以装配期的 `composes` 固定组合，且实践中为单 plugin；运行期动态编排多个 plugin（如空间数据分析由多个领域 plugin 组成）为 target（见 roadmap A3）。
 
-平台同时承载“全自主探索”与“强约束交付”两类任务，由 manifest 的 `execution_mode` 决定。
+## 8. 执行模式、自治档与权限围栏
 
-### 7.1 三档执行模式
+平台同时承载“全自主探索”与“强约束交付”两类任务，由 manifest 的 `execution_mode` 决定。`execution_mode` 是 §1 轴二的命名组合。
+
+### 8.1 三档执行模式
 
 | 模式 | 控制结构 | 适用场景 |
 |---|---|---|
@@ -86,17 +140,19 @@ plugin 通过 `provides` 注册领域功能（将领域 capability / workflow �
 
 升档判据为：若某项硬性要求无法信任一个涌现 agent 每次都满足，则属强约束，不应使用 autonomous。命中以下任一条件即声明 guarded 或 scripted：必须保证某步发生（grounding、保真）；存在不可逆、高成本或对外动作（需审批）；要求可复现；长任务需在阶段边界可恢复；需限制成本或爆炸面；存在质量 SLA。升档以灵活性为代价，换取涌现无法提供的保证。
 
-三档对外为同一种功能单位（同一 manifest、挂载、路由），仅装配时走不同的引擎路径（§9）。
+确定性来源由结构是否预先已知决定，而结构主要来自领域 plugin（§1 驱动规律）：存在匹配的领域 plugin 时结构已知，倾向 scripted / guarded；无领域 plugin 时结构未知，倾向 autonomous。因此 plugin 的有无是 `execution_mode` 的主要选择依据。
 
-> target：guarded / scripted 的真实 enforcement（强制工序集，以及平台拒绝“声明强约束却走全自主路径”）尚待构建。当前 `grounded-writing` 标注为 `GUARDED`，但护栏 enforcement 为占位。
+三档对外为同一种功能单位（同一 manifest、挂载、路由），仅装配时走不同的引擎路径（§10）。
 
-### 7.2 四道权限围栏
+> target：guarded / scripted 的真实 enforcement（强制工序集，以及平台拒绝“声明强约束却走全自主路径”）尚待构建。当前 `grounded-writing` 标注为 `GUARDED`，但护栏 enforcement 为占位（见 roadmap C1）。
+
+### 8.2 四道权限围栏
 
 | 围栏 | 约束对象 | 设定者 |
 |---|---|---|
-| 1 挂载集 | 仅可访问本会话已挂载的功能（§4） | 人 / SessionSpec |
+| 1 挂载集 | 仅可访问本会话已挂载的功能（§5） | 人 / SessionSpec |
 | 2 policy 门 | 单个动作 allow / block / pause（暂停并等待批准） | 三层 policy |
-| 3 sandbox | `allow_exec`、只读挂载、不暴露 DSN、库只读 | 会话配置 |
+| 3 sandbox | `allow_exec`、只读挂载、不暴露 DSN、库只读、受控计算环境 | 会话配置 |
 | 4 预算与上限 | token、fanout 深度与宽度、递归、调用次数 | 会话与 capability 声明 |
 
 围栏之内，agent 按其 `execution_mode` 自治；跨越高杠杆点时由人采样介入（判断队列或审批 pause）。自治是围栏内的可调项，围栏本身不可由 agent 突破。多 agent 的 spawn 深度封顶即第 4 道围栏的落地（见 [multi-agent.md](multi-agent.md)）。
@@ -104,7 +160,9 @@ plugin 通过 `provides` 注册领域功能（将领域 capability / workflow �
 - autonomous 模式允许 agent 自主拉起子 agent（委派）。
 - guarded / scripted 模式禁止裸 spawn，多 agent 仅可经受控 fanout（planner 控树，深度、宽度、预算硬封顶）。
 
-## 8. 横切服务
+第 3 道围栏的“受控计算环境”服务于数据计算骨架：该骨架需执行计算代码，但不应打开 `allow_exec`（会令 agent 经子进程读取 DSN 或 env、绕过安全中介）。正确形态是隔离的受控计算 sandbox（无 DSN、env、网络访问，仅运行纯计算并读取已组织好的数据），见 roadmap B1。
+
+## 9. 横切服务
 
 平台提供以下横切服务，功能按需使用。
 
@@ -113,11 +171,11 @@ plugin 通过 `provides` 注册领域功能（将领域 capability / workflow �
 | 会话 | `DeepAgentsSession`（langgraph thread 加 checkpointer） | `.session.json` 记录产品语义；`SqliteSaver` 落于 `workspace/.thread.sqlite`，支持跨进程续跑；`sessions.json` 用于列举与恢复 |
 | 工作区 VFS | 每会话一个 Mirage Workspace | 挂载三类源：`/`（产物，rw）、`/db/<alias>`（只读 Postgres）、`/corpus`（参考文档，只读）、`/skills`（SKILL.md，只读）。产物落盘即 workspace-as-state |
 | 模型切换 | `infra/llm.py` 的 `provider:model` 加 `infra/providers/catalog.py` 模型目录 | DeepSeek 走 OpenAI 兼容端点；按档路由（coordinator 用 frontier，leaf 用 cheap） |
-| 分层记忆 | 短期为 checkpointer 线程态，工作为 workspace VFS，长期为索引（bge-m3） | target：三层统一读写接口；跨会话长期记忆先设计后建 |
+| 分层记忆 | 短期为 checkpointer 线程态，工作为 workspace VFS，长期为索引（bge-m3） | target：三层统一读写接口；跨会话长期记忆先设计后建（roadmap F2） |
 | 网络 | `infra/web.py` | Jina / Tavily 搜索与抓取，`enable_web` 开关；缺少 key 时静默跳过 |
 | 自动 compact | deepagents summarization middleware | 让位于 workspace-as-state：以落盘产物为单一真相，会话尾部可被压缩；功能汇报前先 read-from-artifact，压缩对话尾部不丢失真相 |
 
-## 9. 装配：SessionSpec 到引擎
+## 10. 装配：SessionSpec 到引擎
 
 `SessionSpec`（`core/unit.py`，可序列化进 `.session.json`）声明挂载哪些功能及服务配置：
 
@@ -143,13 +201,15 @@ class SessionSpec(BaseModel):
 - scripted：由该 workflow 的 `graph_factory` 产生一张私有 langgraph 子图。
 - langgraph 始终是底层引擎（默认循环经 deepagents，或 scripted 子图），不被替换。
 
-当前装配入口为 `session/build.py::build_chat_session`（已实现，按 capabilities 列表注入）。完整的 `build(SessionSpec)`（组合、资源懒建、续跑全接线）为 target。
+当前装配入口为 `session/build.py::build_chat_session`（已实现，按 capabilities 列表注入）。完整的 `build(SessionSpec)`（组合、资源懒建、续跑全接线）为 target（roadmap F1）。
 
-## 10. 待建项（target）
+## 11. 待建项
 
-- `execution_mode` 的 guarded / scripted 真实 enforcement（§7.1）。
-- `build(SessionSpec)` 全装配与续跑接线（§9）。
-- 分层记忆统一读写接口与跨会话长期记忆（§8）。
-- 重型 workflow（`graph_factory`）首个实例（deepresearch）接通。
-- 自动 dispatch（当前依赖提示约定 `/功能 @plugin`，复杂 dispatch 留待第二消费者）。
-- 功能可演化层（工序、深度、演化）——属功能成熟度与远期事项，与平台正交。
+以下为已成形的待建项摘要，完整路线（动机、依赖、优先级）见 [roadmap.md](roadmap.md)。
+
+- 承载与契约：能力可见性纪律落地、plugin 与 workflow 的绑定契约、运行期动态编排多个 plugin。
+- workflow 骨架：数据计算骨架与受控计算 sandbox、计算 grounding。
+- 执行：`execution_mode` 的 guarded / scripted 真实 enforcement、swarm 接入 server、autonomous 会话默认注入 swarm 工具。
+- 生态：MCP-backed capability adapter（将外部 MCP server 包装为 UnitManifest 挂入注册表）。
+- 学习与评测基础设施：trajectory recorder（结构化决策轨迹）、评测与监控层、核心假设的证伪实验。
+- 装配与持久化：`build(SessionSpec)` 全装配、分层记忆统一接口。

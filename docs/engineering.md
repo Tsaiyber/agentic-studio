@@ -128,4 +128,4 @@ desktop/                    Tauri 外壳与前端（开发中）
 - **`core/workflow.py`** 的遗留 manifest 前身与 `UnitRegistry` 并存，待逐步退役。
 - **核心假设未验证**（architecture.md §6）：draft-first 与判断队列的可证伪实验尚未进行。
 - **swarm 涌现行为未端到端验证**：机制层单测充分，但“模型自主决定 spawn 以进行多 agent 协作”的完整 demo 尚未运行（结果不稳定、成本高）。
-- **待接线项**（platform.md §10）：guarded / scripted enforcement、`build(SessionSpec)` 全装配、分层记忆接口、swarm 到 server 的 REST 接线。
+- **待接线与待建项**：详见 [roadmap.md](roadmap.md)，含执行模式 enforcement、`build(SessionSpec)` 全装配、数据计算骨架与受控计算 sandbox、MCP-backed capability adapter、trajectory recorder、plugin 与 workflow 绑定契约、分层记忆接口、swarm 接入 server 等（平台侧摘要见 platform.md §11）。
