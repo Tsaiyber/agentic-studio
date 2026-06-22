@@ -172,6 +172,7 @@ def write_section(
     style: str = "",  # 文风指南（plugin 供，policy 外置）；附加进 compose/expand 系统提示
     max_expand: int = MAX_EXPAND,
     max_repair: int = MAX_REPAIR,  # 确定性违例（cite/number）的定向修复轮数（内环自纠）
+    guardrail: bool = True,  # False=关自纠修复环（仍测量入队、仅不修复；E3 ablation）
     verifier: Any = None,  # 有 .verify(claim, source)→(verdict,reason) 则 in-loop 保真（§8）
     on_event: Callable[[str, Any], None] | None = None,
 ) -> tuple[str, list[JudgmentItem], dict]:
@@ -204,7 +205,8 @@ def write_section(
     repair_rounds = 0
     cc = cite_check(text, valid_ids)
     ungrounded = number_check(text, ev_texts)
-    for _ in range(max_repair):
+    # guardrail=False（ablation）→ 0 轮：number_check 已测量、违例照常入队，仅不做定向修复。
+    for _ in range(max_repair if guardrail else 0):
         if not cc["dangling"] and not ungrounded:
             break
         if on_event:

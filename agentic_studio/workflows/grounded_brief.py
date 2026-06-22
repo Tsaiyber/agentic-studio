@@ -377,8 +377,12 @@ def run_brief(
     verifier: Any = None,
     on_event: Callable[[str, Any], None] | None = None,
     parallel: int = 4,
+    guardrail: bool = True,
 ) -> dict:
-    """plugin + scope dict → 逐节取证据+撰写（并行）→ 装配 → 落 workspace（含状态/快照）。"""
+    """plugin + scope dict → 逐节取证据+撰写（并行）→ 装配 → 落 workspace（含状态/快照）。
+
+    guardrail=False：关写作微环的确定性自纠修复（仍测量入队）——E3 phase-2 ablation。
+    """
     started = datetime.now().isoformat(timespec="seconds")
     plugin = load_plugin(plugin_dir)
     outline, style = plugin["outline"], plugin["style"]
@@ -441,7 +445,7 @@ def run_brief(
                 }
                 text, items, stats = write_section(
                     section_dict, evidence, model_spec, lang=lang, style=style,
-                    verifier=verifier,
+                    verifier=verifier, guardrail=guardrail,
                     on_event=lambda t, a, sid=sid: emit(
                         f"W:{t}", {"id": sid, **(a if isinstance(a, dict) else {})}
                     ),
