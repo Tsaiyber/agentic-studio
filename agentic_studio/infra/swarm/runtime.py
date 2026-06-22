@@ -1,8 +1,7 @@
 """SwarmRuntime（multi-agent.md §2.3/§2.5）：把注册表 + spawn + 完成报告接成能跑的动态多 agent。
 
-与 spawn_child（registry 的「向已运行 agent 注入任务」原语）不同：runtime.spawn 是「建一个新子
-会话 + 用 scope 作初始 prompt 在后台跑一整回合 + 完成后把报告软中断回父」。子 agent 自己也带
-spawn 工具 → 递归（受深度封顶）。确定性 fanout 不受影响，仍可被 swarm agent 当工具调。
+`runtime.spawn`：建一个新子会话 + 用 scope 作初始 prompt 在后台跑一整回合 + 完成后把报告软中断
+回父。子 agent 自己也带 spawn 工具 → 递归（受深度封顶）。确定性 fanout 不受影响，仍可被当工具调。
 """
 
 from __future__ import annotations
@@ -45,6 +44,8 @@ class SwarmRuntime:
         # 可选：在某 git repo 上做 worktree-per-scope 隔离（isolated spawn 用）
         self.worktrees = WorktreeManager(worktree_repo) if worktree_repo else None
         self._isolated: set[str] = set()  # 在 worktree 里跑的子 agent id
+        self._spawn_lock = threading.Lock()
+        self._spawn_counts: dict[str, int] = {}  # parent_id → 已派生数（原子分配 child_id，防撞）
 
     def _workspace(self, sid: str) -> str:
         return str(Path(self.base_dir) / f"write-{sid}")
@@ -126,7 +127,10 @@ class SwarmRuntime:
             raise SpawnDenied(f"spawn 深度超限（max_depth={self.registry.max_depth}）")
         parent = self.registry.get(parent_id)
         swarm_id = parent.swarm_id if parent else parent_id
-        child_id = f"{parent_id}-c{len(self.registry.children(parent_id))}"
+        with self._spawn_lock:  # 原子分配 child_id（并发同父 spawn 不撞）
+            n = self._spawn_counts.get(parent_id, 0)
+            self._spawn_counts[parent_id] = n + 1
+        child_id = f"{parent_id}-c{n}"
         workspace = None
         if isolated and self.worktrees is not None:
             workspace = self.worktrees.create(child_id, root=str(Path(self.base_dir) / "worktrees"))

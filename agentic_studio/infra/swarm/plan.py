@@ -71,19 +71,20 @@ class VersionedPlan:
 
     def ready_tasks(self) -> list[Task]:
         """queued 且依赖全 done 的任务（可调度）。"""
-        done = {tid for tid, t in self.tasks.items() if t.status == "done"}
-        return [
-            t for t in self.tasks.values()
-            if t.status == "queued" and all(d in done for d in t.deps)
-        ]
+        with self._lock:  # 锁内取快照：与并发 propose/set_status 隔离
+            tasks = list(self.tasks.values())
+        done = {t.id for t in tasks if t.status == "done"}
+        return [t for t in tasks if t.status == "queued" and all(d in done for d in t.deps)]
 
     def snapshot(self) -> dict:
         """可序列化快照（恢复用，multi-agent.md §2.6）。"""
+        with self._lock:
+            tasks = list(self.tasks.values())
         return {
             "swarm_id": self.swarm_id,
             "coordinator_id": self.coordinator_id,
             "version": self.version,
-            "tasks": [vars(t) for t in self.tasks.values()],
+            "tasks": [vars(t) for t in tasks],
         }
 
     @classmethod

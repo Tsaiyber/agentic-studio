@@ -1,14 +1,7 @@
-"""swarm 运行期（infra/swarm）—— 确定性单测，不需 LLM。"""
-
-import pytest
+"""swarm 注册表 + 通信（infra/swarm/registry.py）—— 确定性单测，不需 LLM。"""
 
 from agentic_studio.infra.soft_interrupt import Inbox
-from agentic_studio.infra.swarm import (
-    AgentRegistry,
-    SpawnDenied,
-    make_swarm_tools,
-    spawn_child,
-)
+from agentic_studio.infra.swarm import AgentRegistry
 
 
 class FakeAgent:
@@ -39,24 +32,13 @@ def test_subtree():
     assert set(reg.subtree("a")) == {"a", "b"}
 
 
-def test_spawn_child_and_depth_cap():
+def test_can_spawn_depth_cap():
     reg = AgentRegistry(max_depth=1)
-    reg.register("r", handle=FakeAgent(), swarm_id="r")
-    built: dict = {}
-
-    def builder(cid: str):
-        a = FakeAgent()
-        built[cid] = a
-        return a
-
-    c0 = spawn_child(reg, "r", builder=builder, scope="do X")
-    assert c0 == "r-c0"
-    e = reg.get("r-c0")
-    assert e.depth == 1 and e.parent_id == "r" and e.swarm_id == "r"
-    assert built["r-c0"].inbox.drain()[0]["text"] == "do X"  # scope 注入子 inbox
-
-    with pytest.raises(SpawnDenied):  # 深度封顶（max_depth=1，child 已在 depth 1）
-        spawn_child(reg, "r-c0", builder=builder, scope="deeper")
+    reg.register("r", handle=FakeAgent(), swarm_id="r")  # depth 0
+    assert reg.can_spawn("r") is True  # 0 < 1
+    reg.register("r-c0", handle=FakeAgent(), parent_id="r")  # depth 1
+    assert reg.can_spawn("r-c0") is False  # 1 < 1 不成立 → 封顶
+    assert reg.can_spawn("unknown") is True  # 未登记 root 视作 depth 0
 
 
 def test_dm_and_broadcast():
@@ -72,18 +54,3 @@ def test_dm_and_broadcast():
     assert n == 1
     assert b.inbox.pending() is True
     assert a.inbox.pending() is False  # 被 exclude
-
-
-def test_swarm_tools():
-    reg = AgentRegistry()
-    reg.register("self", handle=FakeAgent(), swarm_id="self")
-
-    def builder(cid: str):
-        return FakeAgent()
-
-    tools = make_swarm_tools(reg, builder, "self")
-    assert {t.name for t in tools} == {"spawn_agent", "send_message", "broadcast", "list_agents"}
-    spawn = next(t for t in tools if t.name == "spawn_agent")
-    res = spawn.invoke({"scope": "task1"})
-    assert "self-c0" in res
-    assert reg.get("self-c0") is not None

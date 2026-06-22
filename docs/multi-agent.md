@@ -83,7 +83,7 @@ DM / broadcast / channel / 共享 context key，全部经 §2.1 软中断投递�
 | 阶段 | 内容 | 落点 | 状态 |
 |---|---|---|---|
 | **P0 软中断注入** | `before_model` 中间件 + 每 session inbox（安全点 D） | `infra/soft_interrupt.py` | ✅ 3 单测 + live |
-| **P1 注册表 + spawn + 通信** | AgentRegistry（深度封顶）+ spawn_child + DM/broadcast + SwarmRuntime spawn-and-run + 完成报告回父 | `infra/swarm/{registry,tools,runtime}.py` | ✅ 5 单测 + live |
+| **P1 注册表 + spawn + 通信** | AgentRegistry（深度封顶）+ DM/broadcast + SwarmRuntime spawn-and-run（工具在 runtime 内）+ 完成报告回父 | `infra/swarm/{registry,runtime}.py` | ✅ 单测 + live |
 | **P2 plan + coordinator** | VersionedPlan（coordinator 单写）+ 接进 runtime（spawn 记 running→报告后 done）+ plan_status 工具 | `infra/swarm/plan.py` | ✅ 5 单测 + live |
 | **P3 冲突 + 恢复 + worktree** | FileTouchTracker（无锁冲突→DM 双方）+ snapshot/restore + WorktreeManager（worktree-per-scope create/commit/integrate） | `infra/swarm/{conflict,worktree}.py` + runtime | ✅ 5 单测 |
 | **P4 provider 目录** | model→tier 路由（coordinator=frontier / leaf=cheap）+按 key 过滤 | `infra/providers/catalog.py` | ✅ 3 单测 |

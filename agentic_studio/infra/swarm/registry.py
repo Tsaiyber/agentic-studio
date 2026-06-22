@@ -8,7 +8,6 @@ server 持有一张活 agent 表（父边 / 深度 / swarm_id / lifecycle）。s
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -72,13 +71,14 @@ class AgentRegistry:
         return self._agents.get(sid)
 
     def list(self, swarm_id: str | None = None) -> list[AgentEntry]:
-        return [
-            e for e in self._agents.values()
-            if swarm_id is None or e.swarm_id == swarm_id
-        ]
+        with self._lock:  # 锁内取快照：spawn 在后台线程 register，迭代不能裸读 dict
+            agents = list(self._agents.values())
+        return [e for e in agents if swarm_id is None or e.swarm_id == swarm_id]
 
     def children(self, sid: str) -> list[AgentEntry]:
-        return [e for e in self._agents.values() if e.parent_id == sid]
+        with self._lock:
+            agents = list(self._agents.values())
+        return [e for e in agents if e.parent_id == sid]
 
     def subtree(self, sid: str) -> list[str]:
         """sid 拥有的子树（含自身）——「只能停自己 spawn 的子树」用。"""
@@ -126,27 +126,3 @@ class AgentRegistry:
     def unregister(self, sid: str) -> None:
         with self._lock:
             self._agents.pop(sid, None)
-
-
-def spawn_child(
-    registry: AgentRegistry,
-    parent_id: str,
-    *,
-    builder: Callable[[str], Any],
-    scope: str,
-    swarm_id: str | None = None,
-    source: str = "spawn",
-) -> str:
-    """受控 spawn：深度封顶检查 → `builder(child_id)` 建子会话 → 登记父边 → 把 scope 注入子 inbox。
-
-    `builder` 注入（server 用 build_chat_session 实现），故纯逻辑可单测。返回子 session_id；
-    深度超限抛 SpawnDenied。child_id 取安全 slug（字母数字+`-`，合 _safe_sid）。
-    """
-    if not registry.can_spawn(parent_id):
-        raise SpawnDenied(f"spawn 深度超限（max_depth={registry.max_depth}）")
-    n = len(registry.children(parent_id))
-    child_id = f"{parent_id}-c{n}"
-    handle = builder(child_id)
-    registry.register(child_id, handle=handle, parent_id=parent_id, swarm_id=swarm_id)
-    handle.post_message(scope, source=source)  # 子 agent 下次模型调用前收到任务
-    return child_id

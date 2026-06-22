@@ -11,18 +11,14 @@ from agentic_studio.infra.swarm.registry import (
     AgentEntry,
     AgentRegistry,
     SpawnDenied,
-    spawn_child,
 )
 from agentic_studio.infra.swarm.runtime import SwarmRuntime
-from agentic_studio.infra.swarm.tools import make_swarm_tools
 from agentic_studio.infra.swarm.worktree import WorktreeError, WorktreeManager
 
 __all__ = [
     "AgentEntry",
     "AgentRegistry",
     "SpawnDenied",
-    "spawn_child",
-    "make_swarm_tools",
     "SwarmRuntime",
     "VersionedPlan",
     "Task",
