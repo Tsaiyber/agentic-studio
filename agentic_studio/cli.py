@@ -2,6 +2,7 @@
 - info / chat（debug 入口）/ research（DeepResearch，gen 家族）
 - repl（本地交互式多轮对话：codex 式常驻会话、流式、工具可见、可续跑）
 - serve（本地引擎 API：REST+WS，供 Tauri 桌面壳/任意前端调用）
+- swarm（动态多 agent：coordinator 可 spawn 子 agent 协作，软中断通信 + 共享 plan）
 - write（通用 runtime 对话单发：/能力 @plugin 约定，--session 续跑）
 - brief（grounded-write 一次性驱动：plugin + scope JSON）
 - sessions（列举持久会话）"""
@@ -421,6 +422,46 @@ def serve(
     application = create_app(base_dir=root, skills_root=skills_dir, default_model=model)
     rprint(f"[dim]engine API → http://{host}:{port}   base={root}   model={model}[/]")
     uvicorn.run(application, host=host, port=port, log_level="warning")
+
+
+@app.command()
+def swarm(
+    task: str = typer.Argument(..., help="给 coordinator 的任务（它可派生子 agent 协作）"),
+    session: str = typer.Option("swarm", "--session", "-s", help="swarm/coordinator id"),
+    model: str = typer.Option("deepseek:deepseek-chat", "--model", "-m"),
+    skills_dir: str = typer.Option(_SKILLS_DEFAULT, "--skills"),
+    capabilities: str = typer.Option(
+        "", "--capabilities", "-c", help="子 agent 挂的能力（逗号分隔；默认无）"
+    ),
+    max_depth: int = typer.Option(3, "--max-depth", help="spawn 树深度上限（围栏）"),
+) -> None:
+    """起一个动态 swarm：coordinator 收到 task，可 spawn 子 agent 协作（软中断 + 共享 plan）。"""
+    load_dotenv()
+    _require_model_key(model)
+
+    from agentic_studio.infra.swarm import SwarmRuntime
+
+    caps = tuple(c.strip() for c in capabilities.split(",") if c.strip())
+    base = os.environ.get("AS_WORKSPACE_ROOT") or str(Path.cwd() / ".workspaces")
+    rt = SwarmRuntime(
+        base_dir=base, skills_root=skills_dir, model=model,
+        capabilities=caps, max_depth=max_depth,
+    )
+    coord = rt.open_root(session)
+    rprint(f"[dim]swarm={session}  base={base}  model={model}  max_depth={max_depth}[/]\n")
+    try:
+        _print_events(coord, task)            # coordinator 跑（可调 spawn_agent 等工具）
+        rt.join(timeout=300)                  # 等所有 spawned 子 agent 跑完
+        if coord.inbox.pending():             # 子 agent 完成报告已回 → 让 coordinator 汇总
+            rprint("\n[dim]— 子 agent 报告已回，coordinator 汇总 —[/]")
+            _print_events(coord, "把各子 agent 的完成报告汇总给我。")
+        plan = rt.plans.get(session)
+        if plan and plan.tasks:
+            rprint("\n[bold]任务计划[/]")
+            for t in plan.tasks.values():
+                rprint(f"  {t.id}  ({t.status})  {t.scope[:50]}")  # 括号避开 rich 标记解析
+    finally:
+        rt.close()
 
 
 @app.command()
