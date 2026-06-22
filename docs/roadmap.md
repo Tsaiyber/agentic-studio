@@ -13,6 +13,7 @@
 - **检索与数据**：三粒度检索（bge-m3 加 MMR）、DB 双通道（run_sql 与 MetricStore 安全中介）。
 - **平台**：单一 `UnitRegistry`、挂载即可见、持久会话（SqliteSaver）。
 - **多 agent**：确定性 fanout（既有）加动态 swarm（registry / runtime / plan / conflict / worktree）、provider 模型目录、软中断、工具人审闸。
+- **决策轨迹**：trajectory recorder（消费 SessionEvent 落 `workspace/trajectory.jsonl`，roadmap E1）。
 - **入口与分发**：CLI（含 `serve`/`repl`/`swarm`）、引擎 API（FastAPI REST+WS）、Tauri 外壳骨架、PyInstaller 打包验证（87MB exe）。
 
 ---
@@ -79,7 +80,7 @@
 - **E1 trajectory recorder**
   动机：结构化记录决策轨迹，服务后续学习与证伪实验；主流共识为“厚度转向基础设施”。
   落点：订阅 `SessionEvent` 加判断队列裁决加人介入，落为结构化轨迹（observation → action → outcome → 人裁决）。轨迹中最高价值的监督信号由检索 / 证据 / 验证 / 判断队列产出。
-  依赖：无。状态：设计已定。
+  依赖：无。状态：已建（契约 `core/trajectory.py`、记录器 `infra/trajectory.py`、接入 `DeepAgentsSession.prompt` 旁路落 `workspace/trajectory.jsonl`；4 单测加 live 验证。判断队列裁决与工具参数/结果的补记为后续增强）。
 
 - **E2 评测与监控层**
   动机：当前仅有轻量溯源，评测与监控薄弱。

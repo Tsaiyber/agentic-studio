@@ -20,7 +20,8 @@ core/                       纯 Pydantic 契约，零 infra 依赖
   ├ workflow.py             遗留 manifest 前身（迁移残留，逐步退役）
   ├ task.py / state.py      TaskSpec / 会话状态
   ├ judgment.py             JudgmentItem（判断队列条目，稳定 crc32 id）
-  └ index.py                IndexEntry（题录与节点）
+  ├ index.py                IndexEntry（题录与节点）
+  └ trajectory.py           TrajectoryStep / TrajectoryRecord（决策轨迹契约，roadmap E1）
   │
 infra/                      唯一可 import deepagents / langgraph / mirage / docling 的层
   │  （隐藏在 SessionEngine Protocol 之后，见 infra/session.py）
@@ -52,6 +53,7 @@ desktop/                    Tauri 外壳与前端（开发中）
 | `soft_interrupt.py` | 软中断：`Inbox` 与 `SoftInterruptMiddleware.before_model`（注入点 D） | 本次新增 |
 | `swarm/` | 动态多 agent（见 [multi-agent.md](multi-agent.md)）：registry / runtime / plan / conflict / worktree | 本次新增 |
 | `providers/catalog.py` | 模型目录：model 到 {tier, auth_env, ctx} 的映射，按角色路由 | 本次新增 |
+| `trajectory.py` | 决策轨迹记录器：消费 SessionEvent 聚合落 JSONL（roadmap E1，接入 `DeepAgentsSession.prompt` 旁路） | 本次新增 |
 
 ## 3. 子系统实现位置
 

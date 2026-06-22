@@ -24,6 +24,7 @@ from agentic_studio.infra.mirage_backend import StudioBackend
 from agentic_studio.infra.resources import DbHandle, mounts_for
 from agentic_studio.infra.session import SessionEvent
 from agentic_studio.infra.soft_interrupt import Inbox, SoftInterruptMiddleware
+from agentic_studio.infra.trajectory import TrajectoryRecorder
 
 
 def make_sqlite_checkpointer(workspace_root: str) -> Any:
@@ -77,6 +78,7 @@ class DeepAgentsSession:
         checkpointer: Any = None,
         allow_exec: bool = True,
         closers: Sequence[Callable[[], None]] | None = None,
+        record_trajectory: bool = True,
     ) -> None:
         self._sid = session_id
         Path(workspace_root).mkdir(parents=True, exist_ok=True)
@@ -128,6 +130,11 @@ class DeepAgentsSession:
             checkpointer=self._checkpointer,
         )
         self._config: dict[str, Any] = {"configurable": {"thread_id": session_id}}
+        # 决策轨迹记录（roadmap E1）：落 workspace/trajectory.jsonl，喂证伪实验与未来学习。
+        self._recorder = (
+            TrajectoryRecorder(str(Path(workspace_root) / "trajectory.jsonl"))
+            if record_trajectory else None
+        )
 
     @property
     def session_id(self) -> str:
@@ -154,7 +161,17 @@ class DeepAgentsSession:
         self.inbox.post(text, urgent=urgent, source=source)
 
     def prompt(self, message: str) -> Iterator[SessionEvent]:
-        yield SessionEvent(type="turn_start")
+        rec = self._recorder
+        if rec is not None:
+            rec.record_user(message)
+
+        def emit(ev: SessionEvent) -> SessionEvent:
+            # 旁路记录轨迹（roadmap E1），再原样产出给调用方。
+            if rec is not None:
+                rec.consume(ev)
+            return ev
+
+        yield emit(SessionEvent(type="turn_start"))
         agent_input = {"messages": [{"role": "user", "content": message}]}
         started_tools: set[str] = set()
         # 兜底：万一其它 backend 方法（grep_raw/glob_info）也触发弃用告警，统一压住。
@@ -170,26 +187,28 @@ class DeepAgentsSession:
                     # 助手文本增量
                     delta = _text_of(getattr(msg, "content", ""))
                     if delta:
-                        yield SessionEvent(type="text_delta", text=delta)
+                        yield emit(SessionEvent(type="text_delta", text=delta))
                     # 工具调用开始（AI chunk 上出现 tool_call_chunks）
                     for tc in getattr(msg, "tool_call_chunks", None) or []:
                         name = tc.get("name")
                         tcid = tc.get("id") or name
                         if name and tcid not in started_tools:
                             started_tools.add(tcid)
-                            yield SessionEvent(type="tool_start", tool_name=name)
+                            yield emit(SessionEvent(type="tool_start", tool_name=name))
                     # 工具结果（ToolMessage）
                     if kind == "ToolMessage":
-                        yield SessionEvent(
+                        yield emit(SessionEvent(
                             type="tool_end",
                             tool_name=getattr(msg, "name", ""),
                             is_error=getattr(msg, "status", "") == "error",
-                        )
+                        ))
                 # "updates" 模式暂不展开；保留以便将来取 subagent/中断事件
         except Exception as exc:  # noqa: BLE001 —— 顶层把异常转成 error 事件，不吞
-            yield SessionEvent(type="error", text=f"{type(exc).__name__}: {exc}")
+            yield emit(SessionEvent(type="error", text=f"{type(exc).__name__}: {exc}"))
+            if rec is not None:
+                rec.end_turn()
             return
-        yield SessionEvent(type="agent_end")
+        yield emit(SessionEvent(type="agent_end"))
 
     def snapshot(self, path: str) -> None:
         # 工作区文件已在 DiskResource(root) 落盘；此处补打包会话线程态（checkpointer）。
