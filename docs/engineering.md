@@ -1,120 +1,131 @@
 # 实现现状（as-built）
 
-本文是**改代码的人的地图**：代码分层、模块清单、各子系统落在哪个文件、CLI 入口、依赖、测试、已知技术债。设计依据见 [`architecture.md`](architecture.md)，平台契约见 [`platform.md`](platform.md)——本文不重述，只指路。
+本文是供修改代码者使用的实现索引：代码分层、模块清单、各子系统的实现位置、CLI 入口、依赖、测试、已知限制。设计依据见 [architecture.md](architecture.md)，平台契约见 [platform.md](platform.md)；本文不重述设计，仅指明实现位置。
 
 最近更新：2026-06-22。
 
 ---
 
-## 1. 代码分层（不变量 8 的落点）
+## 1. 代码分层
 
-四层，依赖只向下，deepagents/langgraph/mirage/docling **只在 `infra/`**：
+四层结构，依赖只向下，deepagents / langgraph / mirage / docling 仅存在于 `infra/`（对应不变量 8）：
 
 ```
 cli.py                      入口：info/chat/research/repl/serve/write/brief/swarm/sessions
   │
-session/build.py            装配 → 返回 SessionEngine Protocol（业务侧只认抽象）
+session/build.py            装配，返回 SessionEngine Protocol（业务层仅依赖抽象）
   │
 core/                       纯 Pydantic 契约，零 infra 依赖
   ├ unit.py                 UnitManifest / UnitRegistry / SessionSpec（platform.md §2-3）
   ├ workflow.py             遗留 manifest 前身（迁移残留，逐步退役）
   ├ task.py / state.py      TaskSpec / 会话状态
   ├ judgment.py             JudgmentItem（判断队列条目，稳定 crc32 id）
-  └ index.py                IndexEntry（题录/节点）
+  └ index.py                IndexEntry（题录与节点）
   │
-infra/                      唯一可 import deepagents/langgraph/mirage/docling
-  │  （藏在 SessionEngine Protocol 之后，见 infra/session.py）
+infra/                      唯一可 import deepagents / langgraph / mirage / docling 的层
+  │  （隐藏在 SessionEngine Protocol 之后，见 infra/session.py）
   │
-workflows/                  驱动器（编排，调 infra）
+workflows/                  驱动器（编排，调用 infra）
 skills/ + prompts/          policy（SKILL.md）与提示词，外置
-server/                     引擎 API（FastAPI REST+WS 包 SessionEngine）
-desktop/                    Tauri 壳 + 前端（开发中）
+server/                     引擎 API（FastAPI REST + WebSocket，包装 SessionEngine）
+desktop/                    Tauri 外壳与前端（开发中）
 ```
 
-`SessionEngine` Protocol 定义在 `infra/session.py`（本文件**不** import deepagents）——隔离边界的代码落点。切换底层（含整体换掉 deepagents、退回裸 LangGraph）不动 core 与业务。
+`SessionEngine` Protocol 定义于 `infra/session.py`（该文件不 import deepagents），是隔离边界的代码落点。切换底层实现（包括整体替换 deepagents、退回裸 LangGraph）不影响 core 与业务层。
 
-## 2. infra/ 模块清单
+## 2. infra 模块清单
 
 | 模块 | 职责 | 状态 |
 |---|---|---|
-| `deepagents_engine.py` | `DeepAgentsSession`（SessionEngine 实现）：装 Mirage backend + create_deep_agent + 中间件（软中断 + 人审闸）+ SqliteSaver | 核心 |
-| `mirage_backend.py` | `StudioBackend`：Mirage VFS backend，补 ls/als、常驻事件循环（解 asyncpg 跨循环）、`allow_exec` 闸 | 核心 |
-| `session.py` | `SessionEngine` Protocol + `SessionEvent`（turn_start/text_delta/tool_*/agent_end/error/permission_request） | 隔离边界 |
-| `session_registry.py` | `.session.json` 读写 + 列举（list/resume） | 有 |
-| `llm.py` | `provider:model` 解析（anthropic/deepseek/openai） | 有 |
-| `web.py` | Jina/Tavily 搜索+抓取，开关 | 有 |
-| `resources.py` / `db_tools.py` | 多库挂 `/db/<alias>` + `run_sql`/`list_databases`（只读池、纵深护栏） | 有 |
-| `corpus/` | 三粒度检索：`embed.py`(bge-m3+MMR)、`loader.py`、`tools.py`(semantic/keyword/read_doc) | 有 |
-| `research/` | grounded-write 研究内核：`loop.py`(研究子环)、`fanout.py`(递归多 agent map-reduce)、`md_corpus.py`、`state.py`、`search.py`、`verify.py` | 有（已验证） |
-| `writing/` | `compose.py`(写作微环 + number_check)、`artifacts.py`(figures/tables 确定性渲染) | 有 |
-| `data/` | `metric_store.py`(安全 DB 取数中介)、`providers.py`(EvidenceProvider) | 有 |
-| `approval.py` | 工具人审闸：`ApprovalGate` + `HumanApprovalMiddleware.wrap_tool_call` | 本会话新增 |
-| `soft_interrupt.py` | 软中断：`Inbox` + `SoftInterruptMiddleware.before_model`（注入点 D） | 本会话新增 |
-| `swarm/` | 动态多 agent（见 [`multi-agent.md`](multi-agent.md)）：registry/runtime/plan/conflict/worktree | 本会话新增 |
-| `providers/catalog.py` | 模型目录：model→{tier,auth_env,ctx}，按角色路由 | 本会话新增 |
+| `deepagents_engine.py` | `DeepAgentsSession`（SessionEngine 实现）：装配 Mirage backend、`create_deep_agent`、中间件（软中断与人审闸）、SqliteSaver | 核心 |
+| `mirage_backend.py` | `StudioBackend`：Mirage VFS backend，补充 ls / als，常驻事件循环（解决 asyncpg 跨循环问题），`allow_exec` 闸 | 核心 |
+| `session.py` | `SessionEngine` Protocol 与 `SessionEvent`（turn_start / text_delta / tool_* / agent_end / error / permission_request） | 隔离边界 |
+| `session_registry.py` | `.session.json` 读写与列举（list / resume） | 已实现 |
+| `llm.py` | `provider:model` 解析（anthropic / deepseek / openai） | 已实现 |
+| `web.py` | Jina / Tavily 搜索与抓取，开关控制 | 已实现 |
+| `resources.py` / `db_tools.py` | 多库挂载 `/db/<alias>` 与 `run_sql` / `list_databases`（只读池，纵深护栏） | 已实现 |
+| `corpus/` | 三粒度检索：`embed.py`（bge-m3 与 MMR）、`loader.py`、`tools.py`（semantic / keyword / read_doc） | 已实现 |
+| `research/` | grounded-write 研究内核：`loop.py`（研究子环）、`fanout.py`（递归多 agent map-reduce）、`md_corpus.py`、`state.py`、`search.py`、`verify.py` | 已实现并验证 |
+| `writing/` | `compose.py`（写作微环与 number_check）、`artifacts.py`（figures / tables 确定性渲染） | 已实现 |
+| `data/` | `metric_store.py`（安全 DB 取数中介）、`providers.py`（EvidenceProvider） | 已实现 |
+| `approval.py` | 工具人审闸：`ApprovalGate` 与 `HumanApprovalMiddleware.wrap_tool_call` | 本次新增 |
+| `soft_interrupt.py` | 软中断：`Inbox` 与 `SoftInterruptMiddleware.before_model`（注入点 D） | 本次新增 |
+| `swarm/` | 动态多 agent（见 [multi-agent.md](multi-agent.md)）：registry / runtime / plan / conflict / worktree | 本次新增 |
+| `providers/catalog.py` | 模型目录：model 到 {tier, auth_env, ctx} 的映射，按角色路由 | 本次新增 |
 
-## 3. 子系统详解（去哪个文件改）
+## 3. 子系统实现位置
 
 ### 3.1 会话引擎
-`deepagents_engine.py::DeepAgentsSession` —— 每 session 一个 Mirage Workspace（隔离 VFS）→ `StudioBackend` → `create_deep_agent(middleware=[软中断, 人审闸], checkpointer=SqliteSaver)`。`prompt()` 用同步 `.stream()` 产 `SessionEvent`（Mirage fs 是 asyncio.run 同步包装，不能用 ainvoke）。`allow_exec=False` 在 backend 层禁 deepagents 的 execute 工具（防经子进程读 env/DSN 绕过安全中介）。
 
-### 3.2 三粒度检索 + 递归 fanout
-检索三分（不是 vectorless vs vector 二分）：`semantic_search`（bge-m3 文档/节点级 Hop-0 召回，跨中英）、`keyword_search`（FTS）、`read_doc`（整篇/节，push-pull——search 只返 snippet，强制后续 read 拿全文）。**不切块、不从片段作答**。
+`deepagents_engine.py::DeepAgentsSession`：每个 session 对应一个 Mirage Workspace（隔离 VFS），经 `StudioBackend` 接入 `create_deep_agent(middleware=[软中断, 人审闸], checkpointer=SqliteSaver)`。`prompt()` 使用同步 `.stream()` 产生 `SessionEvent`（Mirage 文件系统方法为 `asyncio.run` 同步包装，不可使用 `ainvoke`）。`allow_exec=False` 在 backend 层禁用 deepagents 的 execute 工具，以防经子进程读取 env 或 DSN、绕过安全中介。
 
-递归 fanout（`research/fanout.py`，「大量 research」的核心）：planner 决定 → 可拆且未到 max_depth 则 fan-out 子节点（可再 fanout）；否则作叶子跑研究子环。六要件：语料感知 + MMR 发散 planning（防 scope 塌向中心）、广度均分预算、Semaphore 并行限流、确定性 merge（按 node_id 去重）、bridge 提档（≥2 scope 命中升一档）、落盘 `evidence/`。实测 2568 篇 → 15–18 并行 agent / 66–80s。**封顶变量**：max_depth/max_width/max_leaves/concurrency。
+### 3.2 三粒度检索与递归 fanout
 
-### 3.3 DB 双通道 + 安全取数
-两条路，按场景选：
-- **Mirage run_sql**（会**给 agent SQL**）：`db_tools.py`，只读池 + 单语句 + 自动 LIMIT + statement_timeout。看结构走 VFS 文件视图，计算走 `run_sql`。
-- **MetricStore 安全中介**（agent **不见 SQL**）：`data/metric_store.py`，只读 + indicator/region 白名单 + 表名写死 + 参数占位符；只暴露 `series`/`by_region` 等具名原语；`as_evidence()` 产证据行。grounded-write 的 data preset 用这条。**每个新能力的安全中介要逐能力手建**（MetricStore 模式可照搬，无法自动生成）。
+检索分三种粒度（非 vectorless 与 vector 的二分）：`semantic_search`（bge-m3 文档级或节点级 Hop-0 召回，支持中英跨语言）、`keyword_search`（全文检索）、`read_doc`（整篇或节，采用 push-pull——search 仅返回 snippet，强制后续 read 获取全文）。不切块、不从片段作答。
+
+递归 fanout 位于 `research/fanout.py`，为大规模研究的核心机制：planner 决策，若可拆分且未达 `max_depth` 则 fan-out 子节点（子节点可再 fanout），否则作为叶子运行研究子环。六项要件：语料感知加 MMR 发散 planning（防止 scope 向中心塌缩）、广度均分预算、Semaphore 并行限流、确定性 merge（按 node_id 去重）、bridge 提档（被两个及以上 scope 命中的节点提升一档）、产物落盘至 `evidence/`。实测在 2568 篇语料上产生 15–18 个并行 agent，墙钟 66–80 秒。封顶变量：max_depth / max_width / max_leaves / concurrency。
+
+### 3.3 DB 双通道与安全取数
+
+两条通道，按场景选择：
+
+- **Mirage run_sql**（向 agent 暴露 SQL）：`db_tools.py`，只读池、单语句、自动 LIMIT、statement_timeout。查看结构走 VFS 文件视图，计算走 `run_sql`。
+- **MetricStore 安全中介**（agent 不接触 SQL）：`data/metric_store.py`，只读、indicator 与 region 白名单、表名写死、参数占位符；仅暴露 `series`、`by_region` 等具名原语；`as_evidence()` 产生证据行。grounded-write 的 data preset 使用此通道。每个新能力的安全中介需逐能力构建（MetricStore 模式可复用，但无法自动生成）。
 
 ### 3.4 grounded-write 内核
-- **研究子环** `research/loop.py`：WorkingMemory（pool + curated + doc_store 两层记忆）+ curate（上限+重要性标签+减法淘汰）+ verify（保真工具）+ 抗卡护栏。
-- **写作微环** `writing/compose.py`：compose → measure → expand → cite_check + **number_check**（确定性数字护栏：抽正文载荷数字，逐个核对必须出现在本节证据，否则 L5 入队；零 LLM、100% 覆盖）+ in-loop verify + **确定性自纠环**（违例先定向修复→复检，修不好才升队列）。
-- **figures/tables** `writing/artifacts.py`：图表不经 LLM，renderer 从查询结果直出（表=markdown，图=matplotlib+seaborn PNG）；`[[图]]`/`[[表]]` CJK 占位 + 装配时按全文顺序编号。
-- **判断队列** `core/judgment.py`：按杠杆排序（矛盾 L5 > 未核实 L4 > 缺口 L3）；落 `judgment_queue.json`，`revise` 回边消费。
 
-### 3.5 软中断 + 工具人审闸（本会话新增）
-- `soft_interrupt.py`：每会话 `Inbox`，`SoftInterruptMiddleware.before_model` 在安全点 D（工具结果后、下次模型调用前）drain 队列 → 合并成一条 user message 追加。一管三用：agent 间通信 / 判断队列注入 / 用户中途插话。守 tool_use/tool_result 配对。
-- `approval.py`：`HumanApprovalMiddleware.wrap_tool_call`——工具执行前过 `ApprovalGate`（gated_tools，`"*"`=审一切），放行→handler、拒绝→error ToolMessage。常驻默认透明。
+- **研究子环**（`research/loop.py`）：WorkingMemory（pool、curated、doc_store 两层记忆），curate（带上限、重要性标签与减法淘汰），verify（保真工具），抗卡护栏。
+- **写作微环**（`writing/compose.py`）：compose、measure、expand、cite_check，加 number_check（确定性数字护栏：抽取正文中的载荷性数字，逐个核对必须出现在本节证据中，否则以 L5 入队；零 LLM 成本、100% 覆盖），加 in-loop verify，加确定性自纠环（违例时先定向修复并复检，修复失败方升入队列）。
+- **figures / tables**（`writing/artifacts.py`）：图表不经 LLM，由 renderer 从查询结果直接渲染（表为 markdown 直出，图为 matplotlib 加 seaborn 输出 PNG）；`[[图]]` 与 `[[表]]` 为 CJK 占位符，装配时按全文顺序编号。
+- **判断队列**（`core/judgment.py`）：按杠杆排序（矛盾 L5 > 未核实 L4 > 缺口 L3）；落于 `judgment_queue.json`，由 `revise` 回边消费。
 
-### 3.6 动态多 agent swarm（本会话新增）
-`infra/swarm/`——与确定性 fanout 并存、不替代（fanout 是 swarm 可调的有界工具）。详见 [`multi-agent.md`](multi-agent.md)。文件：`registry.py`（深度封顶 spawn 树 + DM/broadcast）、`runtime.py`（SwarmRuntime spawn-and-run + 完成报告回父）、`plan.py`（VersionedPlan，coordinator 单写）、`conflict.py`（无锁 file-touch 检测）、`worktree.py`（worktree-per-scope 隔离/集成）。
+### 3.5 软中断与工具人审闸（本次新增）
 
-### 3.7 引擎 API + 桌面
-- `server/app.py`：FastAPI 把 SessionEngine 经 REST（health/capabilities/sessions/files）+ WebSocket（流式回合，预留 permission 往返）暴露。引擎进程内同步 → 每回合在**工作线程**跑、经线程安全队列转回 WS（绝不在事件循环里直接驱动）。
-- `desktop/`：Tauri v2 壳（Rust spawn/监督 Python sidecar）+ vanilla-TS 前端。打包见 [`packaging.md`](packaging.md)。
+- `soft_interrupt.py`：每会话一个 `Inbox`，`SoftInterruptMiddleware.before_model` 在注入点 D（工具结果之后、下次模型调用之前）排空队列，合并为一条 user message 追加。同一机制服务三类用途：agent 间通信、判断队列注入、用户中途插话。遵守 tool_use 与 tool_result 的配对约束。
+- `approval.py`：`HumanApprovalMiddleware.wrap_tool_call` 在工具执行前经 `ApprovalGate` 判定（`gated_tools`，`"*"` 表示审查全部），放行则调用 handler，拒绝则返回 error ToolMessage。常驻且默认透明。
+
+### 3.6 动态多 agent swarm（本次新增）
+
+`infra/swarm/` 与确定性 fanout 并存，不相互替代（fanout 是 swarm 可调用的有界工具）。详见 [multi-agent.md](multi-agent.md)。文件构成：`registry.py`（深度封顶的 spawn 树与 DM / broadcast）、`runtime.py`（SwarmRuntime 的 spawn-and-run 与完成报告回传父节点）、`plan.py`（VersionedPlan，coordinator 单写）、`conflict.py`（无锁的 file-touch 检测）、`worktree.py`（worktree-per-scope 隔离与集成）。
+
+### 3.7 引擎 API 与桌面
+
+- `server/app.py`：FastAPI 将 SessionEngine 经 REST（health / capabilities / sessions / files）与 WebSocket（流式回合，预留 permission 往返）暴露。引擎为进程内同步，故每个回合在工作线程中运行、经线程安全队列将事件转回 WS，不在事件循环中直接驱动引擎。
+- `desktop/`：Tauri v2 外壳（Rust 负责 spawn 与监督 Python sidecar）加 vanilla-TS 前端。打包见 [packaging.md](packaging.md)。
 
 ## 4. CLI 入口（cli.py）
-| 命令 | 干什么 |
+
+| 命令 | 功能 |
 |---|---|
-| `info` | 版本 + 核心契约冒烟 |
-| `chat` | 起隔离会话发一条消息（debug 入口） |
+| `info` | 打印版本与核心契约（冒烟） |
+| `chat` | 起隔离会话并发送一条消息（调试入口） |
 | `research` | DeepResearch（两阶段、文件化、带引用） |
-| `repl` | 本地交互式多轮对话（codex 式常驻会话、流式、续跑） |
-| `serve` | 起引擎 API（REST+WS，供桌面壳/任意前端） |
-| `write` | 通用 runtime 对话单发（`/能力 @plugin` 约定，--session 续跑） |
-| `brief` | grounded-write 一次性驱动（plugin + scope JSON） |
+| `repl` | 本地交互式多轮对话（常驻会话、流式、可续跑） |
+| `serve` | 起引擎 API（REST + WS，供桌面外壳或任意前端调用） |
+| `write` | 通用 runtime 对话单发（`/能力 @plugin` 约定，`--session` 续跑） |
+| `brief` | grounded-write 一次性驱动（plugin 加 scope JSON） |
 | `swarm` | 动态多 agent（coordinator 可 spawn 子 agent 协作） |
 | `sessions` | 列举持久会话 |
 
 ## 5. 依赖（pyproject extras）
-`core` 默认轻（pydantic/typer/rich/yaml）。重依赖按 extra 隔离（隔离纪律的工程化）：
-`agent`（deepagents/langchain）· `vfs`（mirage-ai）· `pg`（asyncpg/psycopg）· `doc`（docling）· `viz`（matplotlib/seaborn）· `embed`（sentence-transformers/torch，bge-m3 GPU）· `desktop`（fastapi/uvicorn/websockets/python-multipart）· `package`（pyinstaller）· `dev`（pytest/ruff/mypy）。
 
-本机 torch 走 cu128 源（pyproject `[[tool.uv.index]]`）。
+`core` 默认依赖较轻（pydantic、typer、rich、pyyaml）。重依赖按 extra 隔离（隔离纪律的工程化）：`agent`（deepagents、langchain）、`vfs`（mirage-ai）、`pg`（asyncpg、psycopg）、`doc`（docling）、`viz`（matplotlib、seaborn）、`embed`（sentence-transformers、torch，用于 bge-m3 的 GPU 推理）、`desktop`（fastapi、uvicorn、websockets、python-multipart）、`package`（pyinstaller）、`dev`（pytest、ruff、mypy）。
+
+本机的 torch 走 cu128 源（见 pyproject 的 `[[tool.uv.index]]`）。
 
 ## 6. 测试
-`tests/`（pytest，约 80 例全过，零网络）：number_check、装配重编号、稳定 id、scope 校验/绑定/门控、plugin lint、配置标识符防线、run_brief 编排（假 provider+假模型）、工具人审闸、软中断注入、swarm（registry/spawn/plan/冲突/恢复）、真临时 git repo 的 worktree、模型目录。
 
-端到端实测（真库+deepseek，`scripts/experiments/`）：四川耕地简报（13 节/DB 证据/数字 grounded/护栏拦截）、研究 fanout（2568 篇/15–18 并行）、保真探针（60/60）、节点级检索（R@5 0.93）、live swarm（coordinator spawn→子跑→报告回）。
+`tests/`（pytest，约 80 项，全部通过，零网络）覆盖：number_check、装配重编号、稳定 id、scope 校验与绑定与门控、plugin lint、配置标识符防线、run_brief 编排（假 provider 加假模型）、工具人审闸、软中断注入、swarm（registry / spawn / plan / 冲突 / 恢复）、基于真实临时 git 仓库的 worktree、模型目录。
 
-## 7. 已知边界 / 技术债（诚实记录）
-- **Mirage monkeypatch `open`** 是聪明但脆的 hack——已害出 `python open('/db/..')` 子进程 bug；并发桌面/swarm 场景风险最高。
-- **同步引擎 + 内部 asyncio.run**——逼得 server WS、swarm、研究 fanout 都开工作线程绕；限制并发模型上限。
-- **deepagents churn 税**——pin `>=0.6.7,<0.7`（0.7 删 `ls_info`）；是栈里最易逼返工的一块。
-- **每个新能力的安全中介手建**（§3.3）。
-- **`core/workflow.py`** 遗留 manifest 前身与 `UnitRegistry` 并存，逐步退役。
-- **核心赌注未验**（`architecture.md` §6）——draft-first/判断队列 的证伪实验至今没跑。
-- **swarm 涌现行为未端到端验**——机制单测充分，但「模型自己决定 spawn 做多 agent 协作」的完整 demo 没跑（flaky、烧 token）。
-- **target 接线**（platform.md §10）：guarded/scripted enforcement、build(SessionSpec) 全装配、分层记忆接口、swarm→server REST。
+端到端实测（真实数据库加 deepseek，`scripts/experiments/`）：四川耕地简报（13 节、DB 证据、数字 grounded、护栏拦截）、研究 fanout（2568 篇、15–18 个并行 agent）、保真探针（60/60）、节点级检索（R@5 为 0.93）、live swarm（coordinator spawn 子 agent，子 agent 运行后回传报告）。
+
+## 7. 已知限制与技术债
+
+- **Mirage 的 monkeypatch `open`**：为全局 patch，曾导致 `python open('/db/..')` 在子进程中失败；在并发的桌面与 swarm 场景下风险最高。
+- **同步引擎加内部 asyncio.run**：导致 server WS、swarm、研究 fanout 均需在工作线程中驱动，限制了并发模型的上限。
+- **deepagents 版本变更成本**：pin `>=0.6.7,<0.7`（0.7 移除了 `ls_info`）；是栈中最可能引发返工的部分。
+- **每个新能力的安全中介需手工构建**（§3.3）。
+- **`core/workflow.py`** 的遗留 manifest 前身与 `UnitRegistry` 并存，待逐步退役。
+- **核心假设未验证**（architecture.md §6）：draft-first 与判断队列的可证伪实验尚未进行。
+- **swarm 涌现行为未端到端验证**：机制层单测充分，但“模型自主决定 spawn 以进行多 agent 协作”的完整 demo 尚未运行（结果不稳定、成本高）。
+- **待接线项**（platform.md §10）：guarded / scripted enforcement、`build(SessionSpec)` 全装配、分层记忆接口、swarm 到 server 的 REST 接线。
