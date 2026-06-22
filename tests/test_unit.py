@@ -68,10 +68,51 @@ def test_registry_duplicate_raises_unless_override():
     with pytest.raises(ValueError, match="功能名重复"):
         reg.register(UnitManifest(name="plotting", kind=UnitKind.CAPABILITY), origin="x")
     # 领域派生:override 覆盖(plugin 版优先)
-    derived = UnitManifest(name="plotting", kind=UnitKind.CAPABILITY, description="cropland 专用绘图")
+    derived = UnitManifest(
+        name="plotting", kind=UnitKind.CAPABILITY, description="cropland 专用绘图"
+    )
     reg.register(derived, origin="cropland", override=True)
     assert reg.get("plotting").manifest.description == "cropland 专用绘图"
     assert reg.get("plotting").origin == "cropland"
+
+
+def test_resolve_units_composes_and_strictness():
+    from agentic_studio.session.build import resolve_units
+    reg = UnitRegistry()
+    reg.register(UnitManifest(name="research", kind=UnitKind.CAPABILITY), origin="builtin")
+    reg.register(
+        UnitManifest(name="gw", kind=UnitKind.CAPABILITY, execution_mode=ExecutionMode.GUARDED),
+        origin="builtin",
+    )
+    reg.register(
+        UnitManifest(name="brief", kind=UnitKind.WORKFLOW,
+                     execution_mode=ExecutionMode.GUARDED, composes=["research", "gw"]),
+        origin="builtin",
+    )
+    caps, mode = resolve_units(["brief"], reg)
+    assert caps == ["research", "gw"]          # composes 递归并入、去重保序
+    assert mode is ExecutionMode.GUARDED       # 取最严档
+
+
+def test_resolve_units_autonomous_default_and_dedup():
+    from agentic_studio.session.build import resolve_units
+    reg = UnitRegistry()
+    reg.register(UnitManifest(name="a", kind=UnitKind.CAPABILITY), origin="builtin")
+    caps, mode = resolve_units(["a", "a"], reg)
+    assert caps == ["a"] and mode is ExecutionMode.AUTONOMOUS
+
+
+def test_build_rejects_scripted():
+    from agentic_studio.core.unit import SessionSpec
+    from agentic_studio.session.build import build
+    reg = UnitRegistry()
+    reg.register(
+        UnitManifest(name="sx", kind=UnitKind.WORKFLOW, execution_mode=ExecutionMode.SCRIPTED),
+        origin="builtin",
+    )
+    spec = SessionSpec(session_id="t", workspace_root="/tmp/x", units=["sx"])
+    with pytest.raises(NotImplementedError, match="scripted"):
+        build(spec, skills_root="/skills", registry=reg)
 
 
 def test_plugin_targets_validation():

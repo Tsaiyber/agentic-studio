@@ -201,7 +201,7 @@ class SessionSpec(BaseModel):
 - scripted：由该 workflow 的 `graph_factory` 产生一张私有 langgraph 子图。
 - langgraph 始终是底层引擎（默认循环经 deepagents，或 scripted 子图），不被替换。
 
-当前装配入口为 `session/build.py::build_chat_session`（已实现，按 capabilities 列表注入）。完整的 `build(SessionSpec)`（组合、资源懒建、续跑全接线）为 target（roadmap F1）。
+`session/build.py::build(spec, *, skills_root, registry=…, extra_tools=…, system_prompt=…)` 是统一装配主路径：`resolve_units` 展开 units（workflow 的 composes 递归并入）→ capability 工具；按最严执行档分派（autonomous/guarded 走 deepagents 默认循环；**scripted 暂无消费者 → `NotImplementedError`**，不预建私有子图引擎）；应用闸1（仅注入已解析单位的工具）与闸3（`allow_exec` 默认 deny）。`build_chat_session` 已收敛为 `build()` 的薄封装。仍为 target：资源可满足性校验（manifest.resources）、组合的多 plugin 运行期编排、续跑全接线（roadmap F1/A3）。
 
 ## 11. 待建项
 

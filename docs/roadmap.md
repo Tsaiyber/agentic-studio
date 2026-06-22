@@ -104,7 +104,7 @@
 - **F1 build(SessionSpec) 全装配**
   动机：完整的声明式装配与续跑（platform.md §10）。
   落点：组合递归并入、资源懒建、续跑全接线。
-  依赖：无。状态：设计已定。
+  依赖：无。状态：**主路径已建**（`session/build.py::build(spec)`：`resolve_units` 展开 composes、按最严执行档分派、scripted→NotImplementedError、闸1/闸3 应用；`build_chat_session` 收敛为薄封装；3 单测 + no-LLM 构造 smoke，97 测全过）。仍待：资源可满足性校验、组合的多 plugin 运行期编排（A3）、续跑全接线。
 
 - **F2 分层记忆统一接口**
   动机：短期 / 工作 / 长期三层记忆当前各自为政（platform.md §9）。
