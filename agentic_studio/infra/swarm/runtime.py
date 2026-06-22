@@ -13,6 +13,7 @@ from typing import Any
 
 from langchain_core.tools import tool
 
+from agentic_studio.infra.swarm.plan import Task, VersionedPlan
 from agentic_studio.infra.swarm.registry import AgentRegistry, SpawnDenied
 
 
@@ -36,12 +37,14 @@ class SwarmRuntime:
         self.capabilities = list(capabilities)
         self.corpus_dir = corpus_dir
         self._threads: list[threading.Thread] = []
+        self.plans: dict[str, VersionedPlan] = {}  # swarm_id → 共享任务计划（coordinator 单写）
 
     def _workspace(self, sid: str) -> str:
         return str(Path(self.base_dir) / f"write-{sid}")
 
     def open_root(self, session_id: str) -> Any:
-        """建并登记 root（coordinator）会话；swarm_id = 自身 id。"""
+        """建并登记 root（coordinator）会话；swarm_id = 自身 id；建共享 plan。"""
+        self.plans[session_id] = VersionedPlan(swarm_id=session_id, coordinator_id=session_id)
         return self._build(session_id, parent_id=None, swarm_id=session_id)
 
     def _build(self, session_id: str, *, parent_id: str | None, swarm_id: str) -> Any:
@@ -82,7 +85,21 @@ class SwarmRuntime:
             rows = [f"{e.session_id}  d{e.depth}  {e.lifecycle}" for e in self.registry.list(sid)]
             return "\n".join(rows) or "（无）"
 
-        return [spawn_agent, send_message, list_agents]
+        @tool
+        def plan_status() -> str:
+            """查看本 swarm 的共享任务计划（任务 / 状态 / owner）。"""
+            me = self.registry.get(self_id)
+            sid = me.swarm_id if me else self_id
+            plan = self.plans.get(sid)
+            if plan is None or not plan.tasks:
+                return "（计划为空）"
+            rows = [
+                f"  {t.id}  [{t.status}]  owner={t.owner}  {t.scope[:40]}"
+                for t in plan.tasks.values()
+            ]
+            return f"plan v{plan.version}：\n" + "\n".join(rows)
+
+        return [spawn_agent, send_message, list_agents, plan_status]
 
     def spawn(self, parent_id: str, scope: str) -> str:
         """受控 spawn-and-run：深度封顶 → 建子会话 → 后台跑一回合 → 完成报告回父。返回子 id。"""
@@ -93,6 +110,12 @@ class SwarmRuntime:
         child_id = f"{parent_id}-c{len(self.registry.children(parent_id))}"
         self._build(child_id, parent_id=parent_id, swarm_id=swarm_id)
         self.registry.set_lifecycle(child_id, "running")
+        plan = self.plans.get(swarm_id)  # 把子任务记进共享 plan（系统以 coordinator 身份写）
+        if plan is not None:
+            plan.propose(
+                [Task(id=child_id, scope=scope, owner=child_id, status="running")],
+                by=plan.coordinator_id,
+            )
         t = threading.Thread(
             target=self._run_and_report, args=(child_id, parent_id, scope), daemon=True
         )
@@ -102,6 +125,7 @@ class SwarmRuntime:
 
     def _run_and_report(self, child_id: str, parent_id: str | None, scope: str) -> None:
         child = self.registry.get(child_id)
+        ok = True
         try:
             chunks: list[str] = []
             for ev in child.handle.prompt(scope):
@@ -110,10 +134,13 @@ class SwarmRuntime:
                 elif ev.type == "error":
                     chunks.append(f"[error] {ev.text}")
             report = "".join(chunks).strip() or "（无文本输出）"
-            self.registry.set_lifecycle(child_id, "completed")
         except Exception as e:  # noqa: BLE001 —— 失败也要回报，不静默
             report = f"[失败] {type(e).__name__}: {e}"
-            self.registry.set_lifecycle(child_id, "failed")
+            ok = False
+        self.registry.set_lifecycle(child_id, "completed" if ok else "failed")
+        plan = self.plans.get(child.swarm_id) if child else None  # 更新共享 plan 任务状态
+        if plan is not None and child_id in plan.tasks:
+            plan.set_status(child_id, "done" if ok else "failed", by=plan.coordinator_id)
         if parent_id:  # 完成报告软中断回父（jcode 完成报告策略）
             self.registry.dm(parent_id, f"子 agent {child_id} 完成报告：{report}", source=child_id)
 

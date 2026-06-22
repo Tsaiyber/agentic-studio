@@ -4,6 +4,7 @@
 （research grounding），swarm 是开放式协作的外层；swarm agent 可把 fanout 当有界工具调。
 """
 
+from agentic_studio.infra.swarm.plan import PlanError, Task, VersionedPlan
 from agentic_studio.infra.swarm.registry import (
     DEFAULT_MAX_DEPTH,
     AgentEntry,
@@ -21,5 +22,8 @@ __all__ = [
     "spawn_child",
     "make_swarm_tools",
     "SwarmRuntime",
+    "VersionedPlan",
+    "Task",
+    "PlanError",
     "DEFAULT_MAX_DEPTH",
 ]
