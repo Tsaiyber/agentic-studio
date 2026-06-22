@@ -15,6 +15,7 @@ from agentic_studio.infra.swarm.registry import (
 )
 from agentic_studio.infra.swarm.runtime import SwarmRuntime
 from agentic_studio.infra.swarm.tools import make_swarm_tools
+from agentic_studio.infra.swarm.worktree import WorktreeError, WorktreeManager
 
 __all__ = [
     "AgentEntry",
@@ -27,5 +28,7 @@ __all__ = [
     "Task",
     "PlanError",
     "FileTouchTracker",
+    "WorktreeManager",
+    "WorktreeError",
     "DEFAULT_MAX_DEPTH",
 ]

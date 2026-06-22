@@ -16,6 +16,7 @@ from langchain_core.tools import tool
 from agentic_studio.infra.swarm.conflict import FileTouchTracker
 from agentic_studio.infra.swarm.plan import Task, VersionedPlan
 from agentic_studio.infra.swarm.registry import AgentRegistry, SpawnDenied
+from agentic_studio.infra.swarm.worktree import WorktreeManager
 
 
 class SwarmRuntime:
@@ -30,6 +31,7 @@ class SwarmRuntime:
         capabilities: tuple[str, ...] = (),
         corpus_dir: str | None = None,
         max_depth: int = 5,
+        worktree_repo: str | None = None,
     ) -> None:
         self.registry = AgentRegistry(max_depth=max_depth)
         self.base_dir = base_dir
@@ -40,6 +42,9 @@ class SwarmRuntime:
         self._threads: list[threading.Thread] = []
         self.plans: dict[str, VersionedPlan] = {}  # swarm_id → 共享任务计划（coordinator 单写）
         self._conflicts = FileTouchTracker()  # 无锁冲突检测（multi-agent.md §2.6）
+        # 可选：在某 git repo 上做 worktree-per-scope 隔离（isolated spawn 用）
+        self.worktrees = WorktreeManager(worktree_repo) if worktree_repo else None
+        self._isolated: set[str] = set()  # 在 worktree 里跑的子 agent id
 
     def _workspace(self, sid: str) -> str:
         return str(Path(self.base_dir) / f"write-{sid}")
@@ -49,18 +54,21 @@ class SwarmRuntime:
         self.plans[session_id] = VersionedPlan(swarm_id=session_id, coordinator_id=session_id)
         return self._build(session_id, parent_id=None, swarm_id=session_id)
 
-    def _open_session(self, session_id: str) -> Any:
-        """建一个会话（不登记）；同 id+workspace → SqliteSaver 恢复其线程态（续跑/恢复用）。"""
+    def _open_session(self, session_id: str, *, workspace: str | None = None) -> Any:
+        """建一个会话（不登记）；同 id+workspace → SqliteSaver 恢复其线程态（续跑/恢复用）。
+        workspace 可覆盖（worktree 隔离时指向 worktree 路径）。"""
         from agentic_studio.session import build_chat_session
 
         return build_chat_session(
-            self._workspace(session_id), self.model, skills_root=self.skills_root,
+            workspace or self._workspace(session_id), self.model, skills_root=self.skills_root,
             capabilities=self.capabilities, corpus_dir=self.corpus_dir,
             session_id=session_id, extra_tools=self._tools_for(session_id),
         )
 
-    def _build(self, session_id: str, *, parent_id: str | None, swarm_id: str) -> Any:
-        sess = self._open_session(session_id)
+    def _build(
+        self, session_id: str, *, parent_id: str | None, swarm_id: str, workspace: str | None = None
+    ) -> Any:
+        sess = self._open_session(session_id, workspace=workspace)
         self.registry.register(session_id, handle=sess, parent_id=parent_id, swarm_id=swarm_id)
         return sess
 
@@ -68,11 +76,12 @@ class SwarmRuntime:
         """绑定到 self_id 的 swarm 工具（spawn 会真正建+跑子 agent）。"""
 
         @tool
-        def spawn_agent(scope: str) -> str:
-            """派生一个子 agent 去完成 scope 描述的子任务（受深度上限）。它会自动运行，
-            完成后把报告发回给你（你在下次安全点收到）。返回子 agent id。"""
+        def spawn_agent(scope: str, isolated: bool = False) -> str:
+            """派生一个子 agent 去完成 scope 描述的子任务（受深度上限）。它会自动运行，完成后把
+            报告发回给你。isolated=True：在独立 git worktree 里干（需 swarm 配 worktree_repo），
+            完成后自动集成回基线。返回子 agent id。"""
             try:
-                cid = self.spawn(self_id, scope)
+                cid = self.spawn(self_id, scope, isolated=isolated)
             except SpawnDenied as e:
                 return f"派生被拒：{e}"
             return f"已派生 {cid}（自动运行中，完成后报告会发回给你）"
@@ -107,14 +116,22 @@ class SwarmRuntime:
 
         return [spawn_agent, send_message, list_agents, plan_status]
 
-    def spawn(self, parent_id: str, scope: str) -> str:
-        """受控 spawn-and-run：深度封顶 → 建子会话 → 后台跑一回合 → 完成报告回父。返回子 id。"""
+    def spawn(self, parent_id: str, scope: str, *, isolated: bool = False) -> str:
+        """受控 spawn-and-run：深度封顶 → 建子会话 → 后台跑一回合 → 完成报告回父。返回子 id。
+
+        isolated=True 且 swarm 配了 worktree_repo 时，子 agent 在独立 git worktree 里干，
+        完成后自动 commit + 集成回基线（multi-agent.md §2.6）。
+        """
         if not self.registry.can_spawn(parent_id):
             raise SpawnDenied(f"spawn 深度超限（max_depth={self.registry.max_depth}）")
         parent = self.registry.get(parent_id)
         swarm_id = parent.swarm_id if parent else parent_id
         child_id = f"{parent_id}-c{len(self.registry.children(parent_id))}"
-        self._build(child_id, parent_id=parent_id, swarm_id=swarm_id)
+        workspace = None
+        if isolated and self.worktrees is not None:
+            workspace = self.worktrees.create(child_id, root=str(Path(self.base_dir) / "worktrees"))
+            self._isolated.add(child_id)
+        self._build(child_id, parent_id=parent_id, swarm_id=swarm_id, workspace=workspace)
         self.registry.set_lifecycle(child_id, "running")
         plan = self.plans.get(swarm_id)  # 把子任务记进共享 plan（系统以 coordinator 身份写）
         if plan is not None:
@@ -147,6 +164,14 @@ class SwarmRuntime:
         plan = self.plans.get(child.swarm_id) if child else None  # 更新共享 plan 任务状态
         if plan is not None and child_id in plan.tasks:
             plan.set_status(child_id, "done" if ok else "failed", by=plan.coordinator_id)
+        if child_id in self._isolated and self.worktrees is not None:  # 隔离子：提交+集成回基线
+            try:
+                if self.worktrees.commit_all(child_id, f"swarm {child_id}"):
+                    self.worktrees.integrate(child_id)
+            except Exception:  # noqa: BLE001 —— 集成失败不毁回报
+                pass
+            self.worktrees.remove(child_id)
+            self._isolated.discard(child_id)
         if parent_id:  # 完成报告软中断回父（jcode 完成报告策略）
             self.registry.dm(parent_id, f"子 agent {child_id} 完成报告：{report}", source=child_id)
 
