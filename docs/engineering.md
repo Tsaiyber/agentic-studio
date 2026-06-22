@@ -412,3 +412,31 @@ supersede、错 plugin 拒绝。共 34 例全过。
   表含确定性"变化量"列。护栏顺带抓到模型自算市州净增减（7.31/10.96/2.14/0.69，证据只有两年
   原值）→ L5 入队呈人——**已知噪声源**：分区类证据暂无确定性派生量（series 有 `_summarize`，
   region_evidence 没有跨年 delta），后续可加"分区变化"派生证据 kind 来消化这类自算冲动。
+
+---
+
+## 15. 平台扩建（as-built，2026-06-22，分支 feat/desktop-app）
+
+本批在已验证内核之上扩了三块基础设施，互相正交、均带测试。
+
+### 15.1 引擎 API + 桌面壳（详见 [`packaging.md`](packaging.md)、`desktop/README.md`）
+- **引擎 API sidecar**（`server/app.py`）：FastAPI 把 `SessionEngine` 经 REST + WebSocket 暴露
+  （会话/能力/workspace 文件 + WS 流式回合）。引擎进程内同步 → 每回合在工作线程跑、经队列转回 WS。
+- **Tauri v2 桌面壳**（`desktop/`）：Rust 拉起/监督 Python 引擎 sidecar；P1 前端（会话/对话流/
+  workspace 树/模型/能力/审批弹窗）。`cargo check` 通过；引擎 PyInstaller 打成 **87MB exe**（排除 torch）。
+- cli：`serve`（起引擎 API）、`repl`（终端多轮）。
+
+### 15.2 工具人审闸（`infra/approval.py`）
+`HumanApprovalMiddleware.wrap_tool_call`：工具执行前过 `ApprovalGate`（gated_tools，"*"审一切），
+放行→handler、拒绝→error ToolMessage。常驻默认透明。WS 侧 pump/recv 并发桥接审批往返。
+
+### 15.3 动态多 agent swarm（详见 [`multi-agent.md`](multi-agent.md)，借 [`reference jcode`]）
+**两路并存**：确定性 map-reduce fanout（`infra/research`，有界/可复现/grounding，**不动**）
++ 动态 swarm（`infra/swarm/`，开放式协作）——swarm 是外层、fanout 是它可调的有界工具（嵌套不替代）。
+- **软中断注入**（`infra/soft_interrupt.py`）：每会话 inbox + `before_model` 安全点注入 —— agent 通信 / 判断队列 / 用户插话同一管。
+- **swarm**（`infra/swarm/`）：注册表（深度封顶 spawn 树）+ SwarmRuntime（spawn-and-run + 完成报告回父）
+  + 共享 VersionedPlan（coordinator 单写）+ 无锁 file-touch 冲突检测 + worktree-per-scope 隔离/集成 + snapshot/restore。
+- **provider 模型目录**（`infra/providers/catalog.py`）：按档路由（coordinator=frontier / leaf=cheap）。
+- cli：`swarm <task>`（coordinator 可 spawn 子 agent 协作）。
+- 测：80 单测 + 4 live 实测（注入 / spawn-run-report / plan 翻 done / CLI 全链）。
+- **剩余接线**：swarm 接进 server REST/WS 让桌面 app 起 swarm（CLI 已通）；普通 autonomous 会话默认带 swarm 工具。

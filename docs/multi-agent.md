@@ -79,16 +79,20 @@ DM / broadcast / channel / 共享 context key，全部经 §2.1 软中断投递�
 
 ---
 
-## 5. 分阶段建（每阶段可独立验、不破现状）
-| 阶段 | 内容 | 价值 |
-|---|---|---|
-| **P0 软中断注入** | `before_model` 中间件 + 每 session inbox + 安全点 D/B/C | 基座；顺带优化权限闸 + 判断队列注入 |
-| **P1 注册表 + spawn + DM/broadcast** | 运行期 agent registry + depth-capped `spawn_agent` + 基础通信（经 P0 投递） | 能跑「agent 自主拉子 agent + 互发消息」 |
-| **P2 plan + coordinator + 完成报告** | VersionedPlan（单写）+ coordinator 角色 + 自动完成报告转发 | 有协调中枢，能分派/汇报 |
-| **P3 冲突 + worktree + 恢复** | file-touch 冲突检测 + 可选 worktree 隔离 + swarm 快照恢复 | 多 agent 并行写不打架、可续跑 |
-| **P4 provider 目录** | 模型目录 + 按档路由 | 成本/能力分层 |
+## 5. 分阶段建 —— **已全部建成 + 测过**（2026-06-22，分支 feat/desktop-app）
+| 阶段 | 内容 | 落点 | 状态 |
+|---|---|---|---|
+| **P0 软中断注入** | `before_model` 中间件 + 每 session inbox（安全点 D） | `infra/soft_interrupt.py` | ✅ 3 单测 + live |
+| **P1 注册表 + spawn + 通信** | AgentRegistry（深度封顶）+ spawn_child + DM/broadcast + SwarmRuntime spawn-and-run + 完成报告回父 | `infra/swarm/{registry,tools,runtime}.py` | ✅ 5 单测 + live |
+| **P2 plan + coordinator** | VersionedPlan（coordinator 单写）+ 接进 runtime（spawn 记 running→报告后 done）+ plan_status 工具 | `infra/swarm/plan.py` | ✅ 5 单测 + live |
+| **P3 冲突 + 恢复 + worktree** | FileTouchTracker（无锁冲突→DM 双方）+ snapshot/restore + WorktreeManager（worktree-per-scope create/commit/integrate） | `infra/swarm/{conflict,worktree}.py` + runtime | ✅ 5 单测 |
+| **P4 provider 目录** | model→tier 路由（coordinator=frontier / leaf=cheap）+按 key 过滤 | `infra/providers/catalog.py` | ✅ 3 单测 |
+| **CLI 接线** | `agentic-studio swarm <task>`（coordinator 跑→可 spawn→等完成→汇总→打印 plan） | `cli.py` | ✅ live 端到端 |
 
-全程 **B（确定性 fanout）不动**；swarm 把它当有界工具嵌套调用。
+全程 **B（确定性 fanout）不动**；swarm 把它当有界工具嵌套调用。共 **80 单测 + 4 live 实测**全绿。
+
+**剩余接线（非算法）**：把 swarm 接进 **server REST/WS**（`server/app.py`）让桌面 app 能起 swarm（CLI 已通）；
+autonomous 普通会话默认注入 swarm 工具（`build_chat_session` 已支持 `extra_tools`，差个开关）。
 
 ---
 
