@@ -85,3 +85,18 @@ class VersionedPlan:
             "version": self.version,
             "tasks": [vars(t) for t in self.tasks.values()],
         }
+
+    @classmethod
+    def from_snapshot(cls, snap: dict) -> VersionedPlan:
+        """从 snapshot() 的 dict 重建（reload/崩溃恢复用）。"""
+        p = cls(
+            swarm_id=snap["swarm_id"],
+            coordinator_id=snap["coordinator_id"],
+            version=snap.get("version", 0),
+        )
+        for td in snap.get("tasks", []):
+            p.tasks[td["id"]] = Task(
+                id=td["id"], scope=td.get("scope", ""), owner=td.get("owner"),
+                status=td.get("status", "queued"), deps=list(td.get("deps", [])),
+            )
+        return p

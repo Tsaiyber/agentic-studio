@@ -13,6 +13,7 @@ from typing import Any
 
 from langchain_core.tools import tool
 
+from agentic_studio.infra.swarm.conflict import FileTouchTracker
 from agentic_studio.infra.swarm.plan import Task, VersionedPlan
 from agentic_studio.infra.swarm.registry import AgentRegistry, SpawnDenied
 
@@ -38,6 +39,7 @@ class SwarmRuntime:
         self.corpus_dir = corpus_dir
         self._threads: list[threading.Thread] = []
         self.plans: dict[str, VersionedPlan] = {}  # swarm_id → 共享任务计划（coordinator 单写）
+        self._conflicts = FileTouchTracker()  # 无锁冲突检测（multi-agent.md §2.6）
 
     def _workspace(self, sid: str) -> str:
         return str(Path(self.base_dir) / f"write-{sid}")
@@ -47,14 +49,18 @@ class SwarmRuntime:
         self.plans[session_id] = VersionedPlan(swarm_id=session_id, coordinator_id=session_id)
         return self._build(session_id, parent_id=None, swarm_id=session_id)
 
-    def _build(self, session_id: str, *, parent_id: str | None, swarm_id: str) -> Any:
+    def _open_session(self, session_id: str) -> Any:
+        """建一个会话（不登记）；同 id+workspace → SqliteSaver 恢复其线程态（续跑/恢复用）。"""
         from agentic_studio.session import build_chat_session
 
-        sess = build_chat_session(
+        return build_chat_session(
             self._workspace(session_id), self.model, skills_root=self.skills_root,
             capabilities=self.capabilities, corpus_dir=self.corpus_dir,
             session_id=session_id, extra_tools=self._tools_for(session_id),
         )
+
+    def _build(self, session_id: str, *, parent_id: str | None, swarm_id: str) -> Any:
+        sess = self._open_session(session_id)
         self.registry.register(session_id, handle=sess, parent_id=parent_id, swarm_id=swarm_id)
         return sess
 
@@ -143,6 +149,41 @@ class SwarmRuntime:
             plan.set_status(child_id, "done" if ok else "failed", by=plan.coordinator_id)
         if parent_id:  # 完成报告软中断回父（jcode 完成报告策略）
             self.registry.dm(parent_id, f"子 agent {child_id} 完成报告：{report}", source=child_id)
+
+    def note_touch(self, agent_id: str, path: str) -> list[str]:
+        """登记 agent 改了 workspace 文件 path；冲突则软中断告警双方（无锁），返回冲突方。"""
+        others = self._conflicts.touch(agent_id, path)
+        for o in others:
+            note = f"冲突：{agent_id} 与 {o} 都在改 {path}，请直接协商（无锁）。"
+            self.registry.dm(o, note, source="conflict")
+            self.registry.dm(agent_id, note, source="conflict")
+        return others
+
+    def snapshot(self) -> dict:
+        """运行期快照（registry 数据 + plans）。handle 不可序列化，恢复时按 id 重开会话。"""
+        return {
+            "agents": [
+                {
+                    "session_id": e.session_id, "parent_id": e.parent_id,
+                    "swarm_id": e.swarm_id, "depth": e.depth, "lifecycle": e.lifecycle,
+                }
+                for e in self.registry.list()
+            ],
+            "plans": {sid: p.snapshot() for sid, p in self.plans.items()},
+        }
+
+    def restore(self, snap: dict, *, reopen: bool = True) -> None:
+        """从 snapshot() 重建 plans + registry。reopen=True 按 id 重开会话（SqliteSaver 续线程态）；
+        False 只重建数据（handle=None，测试/检视）。按 depth 升序保证父先于子登记。"""
+        self.plans = {
+            sid: VersionedPlan.from_snapshot(s) for sid, s in snap.get("plans", {}).items()
+        }
+        for a in sorted(snap.get("agents", []), key=lambda x: x["depth"]):
+            handle = self._open_session(a["session_id"]) if reopen else None
+            self.registry.register(
+                a["session_id"], handle=handle, swarm_id=a["swarm_id"],
+                parent_id=a["parent_id"], depth=a["depth"], lifecycle=a["lifecycle"],
+            )
 
     def join(self, timeout: float | None = None) -> None:
         for t in list(self._threads):
