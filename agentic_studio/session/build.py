@@ -1,7 +1,15 @@
-"""把 TaskSpec 装配成一个 SessionEngine（架构 §5.1）。
+"""把声明（SessionSpec / TaskSpec）装配成 SessionEngine（架构 §5.1 / platform §10）。
 
-v0.1 用 deepagents 引擎（B1a）。换裸 LangGraph（B1b）只需在此换一个引擎实现，
-业务侧（cli/tools/skills）不动——因为返回类型是 infra.session.SessionEngine Protocol。
+两个入口、一条构造路径：
+- `build(SessionSpec)`：声明式、受限会话（闸1 仅注入已解析单位的工具；闸3 allow_exec=False）。
+- `build_session(TaskSpec, tools=…)`：原始/内部会话（显式 tools、allow_exec=True），用于 debug
+  `chat` 与 deepresearch（skill 驱动）。
+二者最终都经 `_construct(...)` 造 DeepAgentsSession（单一构造点）。换裸 LangGraph 只在此换引擎，
+业务侧（cli/tools/skills）不动——返回类型是 infra.session.SessionEngine Protocol。
+
+权限四围栏（platform §8.2）的代码落点：闸1 挂载集=`resolve_units`+build（仅注入已解析单位工具）；
+闸2 policy=DeepAgentsSession 的 HumanApprovalMiddleware；闸3 sandbox=本文件的 `allow_exec` 开关；
+闸4 预算/深度=`infra/swarm/registry` 的 spawn 深度封顶。
 """
 
 from __future__ import annotations
@@ -46,6 +54,42 @@ def resolve_units(units: list[str], registry: UnitRegistry) -> tuple[list[str], 
     return caps, mode
 
 
+def _construct(
+    *,
+    session_id: str,
+    workspace_root: str,
+    model: str,
+    tools: list[Any],
+    allow_exec: bool,
+    skills_mounts: dict[str, str] | None = None,
+    skills: list[str] | None = None,
+    system_prompt: str | None = None,
+    db_registry: Any = None,
+    checkpointer: Any = None,
+    closers: Sequence[Callable[[], None]] | None = None,
+) -> SessionEngine:
+    """单一引擎构造点：所有装配入口经此造 DeepAgentsSession（换引擎只动这里）。
+
+    `allow_exec` 是权限闸3（sandbox）的显式开关：build() 的受限会话传 False；build_session 的
+    原始/内部会话传 True。延迟 import 重依赖（deepagents/mirage）。
+    """
+    from agentic_studio.infra.deepagents_engine import DeepAgentsSession
+
+    return DeepAgentsSession(
+        session_id=session_id,
+        workspace_root=workspace_root,
+        model=model,
+        tools=tools,
+        skills=skills,
+        skills_mounts=skills_mounts or None,
+        system_prompt=system_prompt,
+        checkpointer=checkpointer,
+        allow_exec=allow_exec,
+        db_registry=db_registry,
+        closers=closers,
+    )
+
+
 def build_session(
     task: TaskSpec,
     *,
@@ -59,12 +103,13 @@ def build_session(
 ) -> SessionEngine:
     """根据 TaskSpec 构造一个隔离会话。
 
+    原始/内部装配（显式 tools/skills、**allow_exec=True**、无 sqlite 续跑）：用于 debug `chat`
+    与 deepresearch（skill 驱动）。声明式受限会话请用 `build(SessionSpec)`。
+
     - db_specs=[(alias, dsn), ...]：每个库挂为只读 /db/<alias>。
     - skills_dir：仓库内 skill 源目录，只读挂为 /skills 并加入 create_deep_agent(skills=…)。
     - enable_web：追加 Tavily web 搜索/抓取工具（缺 key 时静默跳过）。
     """
-    # 延迟 import：只有真正建会话时才拉起 deepagents/mirage（重依赖）。
-    from agentic_studio.infra.deepagents_engine import DeepAgentsSession
     from agentic_studio.infra.resources import build_db_registry
 
     skills_sources = list(skills or [])
@@ -79,13 +124,14 @@ def build_session(
 
         tool_list += make_web_tools()
 
-    return DeepAgentsSession(
+    return _construct(
         session_id=task.task_id,
         workspace_root=task.workspace_path,
         model=model,
         tools=tool_list,
+        allow_exec=True,  # 闸3：原始/内部会话放行 exec（非受限写作会话）
         skills=skills_sources or None,
-        skills_mounts=skills_mounts or None,
+        skills_mounts=skills_mounts,
         system_prompt=system_prompt,
         db_registry=build_db_registry(db_specs or []),
     )
@@ -122,10 +168,7 @@ def build(
 
     # 解析通过 → 拉起重依赖构造引擎（保持 build.py 的延迟 import 纪律）
     from agentic_studio import prompts
-    from agentic_studio.infra.deepagents_engine import (
-        DeepAgentsSession,
-        make_sqlite_checkpointer,
-    )
+    from agentic_studio.infra.deepagents_engine import make_sqlite_checkpointer
     from agentic_studio.infra.resources import build_db_registry
     from agentic_studio.infra.session_registry import write_session_meta
     from agentic_studio.workflows.chat_runtime import build_capability_tools
@@ -142,16 +185,16 @@ def build(
     if spec.corpus_dir:
         mounts["/corpus"] = spec.corpus_dir
     write_session_meta(spec.workspace_root, spec.session_id, plugin=",".join(spec.units))
-    return DeepAgentsSession(
+    return _construct(
         session_id=spec.session_id,
         workspace_root=spec.workspace_root,
         model=spec.model,
         tools=tool_list,
-        system_prompt=system_prompt or prompts.load("runtime_sys"),
+        allow_exec=False,  # 闸3：受限会话默认 deny
         skills_mounts=mounts,
-        checkpointer=make_sqlite_checkpointer(spec.workspace_root),
-        allow_exec=False,  # 闸3：默认 deny
+        system_prompt=system_prompt or prompts.load("runtime_sys"),
         db_registry=build_db_registry(spec.db_specs),
+        checkpointer=make_sqlite_checkpointer(spec.workspace_root),
         closers=closers,
     )
 

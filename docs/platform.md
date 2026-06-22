@@ -148,12 +148,14 @@ plugin 与 workflow 的关系是双向的：plugin 可定义或派生 workflow�
 
 ### 8.2 四道权限围栏
 
-| 围栏 | 约束对象 | 设定者 |
-|---|---|---|
-| 1 挂载集 | 仅可访问本会话已挂载的功能（§5） | 人 / SessionSpec |
-| 2 policy 门 | 单个动作 allow / block / pause（暂停并等待批准） | 三层 policy |
-| 3 sandbox | `allow_exec`、只读挂载、不暴露 DSN、库只读、受控计算环境 | 会话配置 |
-| 4 预算与上限 | token、fanout 深度与宽度、递归、调用次数 | 会话与 capability 声明 |
+| 围栏 | 约束对象 | 设定者 | 代码落点（enforce 在哪） |
+|---|---|---|---|
+| 1 挂载集 | 仅可访问本会话已挂载的功能（§5） | 人 / SessionSpec | `session/build.py::resolve_units`+`build`（仅注入已解析单位的工具） |
+| 2 policy 门 | 单个动作 allow / block / pause（暂停并等待批准） | 三层 policy | `infra/approval.py::HumanApprovalMiddleware`（装于 DeepAgentsSession，默认透明） |
+| 3 sandbox | `allow_exec`、只读挂载、不暴露 DSN、库只读、受控计算环境 | 会话配置 | `session/build.py::_construct(allow_exec=…)`（build()=False 受限 / build_session=True 原始）；DSN 经 MetricStore、库只读池 |
+| 4 预算与上限 | token、fanout 深度与宽度、递归、调用次数 | 会话与 capability 声明 | `infra/swarm/registry`（spawn 深度封顶）+ `infra/research/fanout` 的 max_depth/width/concurrency |
+
+四道围栏分散在不同层（装配 / 中间件 / swarm），但每道的 enforce 落点单一可查（上表「代码落点」列，与 `session/build.py` 模块 docstring 同源）。
 
 围栏之内，agent 按其 `execution_mode` 自治；跨越高杠杆点时由人采样介入（判断队列或审批 pause）。自治是围栏内的可调项，围栏本身不可由 agent 突破。多 agent 的 spawn 深度封顶即第 4 道围栏的落地（见 [multi-agent.md](multi-agent.md)）。
 
