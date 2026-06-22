@@ -92,10 +92,12 @@
   落点：对照实验（对同一复杂任务开启/关闭 draft-first 与判断队列，测量人付出的判断次数与时间、产出可交付度）。
   依赖：E1（轨迹数据）。状态：apparatus 已建（`agentic_studio/eval/`：`metrics.py` 从 brief_state / judgment_queue / trajectory 抽取自动代理度量——完成率、保真失败、高杠杆 open 项；`experiment.py` 比较表与“弱占优”证伪判读；`scripts/experiments/falsify.py` 比较器在现有产物上即可运行、无需 LLM；9 单测加真实 cropland 工作区实跑）。**phase-2 进展**：写作微环 guardrail toggle 已建（`compose.write_section` / `run_brief` 的 `guardrail` 参数——仅控制确定性自纠修复是否执行；number_check 始终测量并入队，故 OFF 无检测盲区，对照公平）。toggle 已建于两路：`run_brief`（DB 路径）与 `generate_v0`（corpus 路径）。两次活体对照：
 （1）**cropland**（`falsify_run.py`，四川省 §1+§4，DeepSeek，verifier 关）——同任务同完成率 80%：护栏 ON → `repairs=3` 触发、交付物未着地数字 0；OFF → 18（§1.2 即 16）、高杠杆入队 11。`repairs=3` 证明差异源于护栏修复而非生成偶然 → 护栏在数字密集任务**挣得其位**。
-（2）**跨领域 堰塞湖洪水预测 corpus**（`falsify_run_corpus.py`，research-once-write-twice 完美隔离，bge-m3 缓存）——双方未着地数字均 0、`repairs=0`：护栏未被触发（定性综述无派生数字可修）→ **inconclusive**。
-**发现：护栏价值内容依赖**——数字密集 DB 派生任务高、定性学术综述近乎惰性（且这是安全的：无错可修时不动）。
-（3）apparatus 据此精化：`falsification_verdict` 区分「三轴全等的无可测差异(inconclusive)」与「严格 Pareto 占优(反证)」，避免把 0-0 平局误报为反证（+1 tie 单测）。
-**仍待**：draft-first 与判断队列 triage 两组件的 toggle 与 ablation；用户 `长江水利\md`（需新 embed）等更数字密集长文复跑；人评金标准（可交付度、人判断时间）。诚实边界：代理度量可反证，但不替代人对可交付度的最终判断。
+（2）**洪水预测 corpus**（`falsify_run_corpus.py`，research-once-write-twice，bge-m3 缓存）——双方未着地数字均 0、`repairs=0`：护栏未触发（定性综述无派生数字可修）→ **inconclusive**。
+（3）**长江·水坝船闸 md**（`falsify_run_changjiang.py`，单本子集 0.57MB；全 16MB 语料本机 fresh embed 内存受限 ~2h，故取最数字密集的单本）——§2 船闸节护栏 ON `repairs=1` 触发并修好、OFF 留 1 个未着地数字 → **弱正**。
+**发现（三领域）：护栏价值内容依赖**——数字密集内容（cropland DB 18→0、长江工程参数 1→0，均 `repairs>0` 触发）挣得其位，不论来源是 DB 还是检索 md；定性综述（洪水）惰性（无错可修=安全行为）。
+（4）**组件 sweep**（`falsify_sweep.py`，cropland §1，full/no-guard/no-expand）：guardrail 管保真（no-guard 泄漏 2 未着地数字、高杠杆入队 2），expand 管完整性（no-expand 体量 −26%、+1 字数不足缺口）——apparatus 三轴擅测保真+负担，完整性仅 chars 可见、不进占优判读。
+（5）apparatus 精化：`falsification_verdict` 区分「三轴全等=无可测差异(inconclusive)」与「严格 Pareto 占优=反证」，避免把 0-0 平局误报为反证（+1 tie 单测）。
+**仍待**：draft-first 的 toggle 与 ablation；判断队列 triage 质量（需人评）；全 16MB 长江语料整库跑需 embed 优化（分批/瘦身）；人评金标准（可交付度、人判断时间）。诚实边界：代理度量可反证，但不替代人对可交付度的最终判断。
 
 ### F. 装配与持久化
 
