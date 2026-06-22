@@ -61,12 +61,12 @@
 - **C2 swarm 接入 server**
   动机：使桌面应用可启动 swarm（CLI 已打通）。
   落点：`server/app.py` 增加 swarm 的 REST / WS 接线。
-  依赖：无。状态：设计已定。
+  依赖：无。状态：**REST run-to-completion 已建**（`POST /swarm`：建 SwarmRuntime→open_root→驱动 coordinator→join 子 agent→汇总→snapshot 回传成员/plan；fake-runtime 端点测 2 例）。仍待：WS 流式版（长任务实时回事件）。
 
 - **C3 autonomous 会话默认注入 swarm 工具**
   动机：普通自治会话可直接使用 spawn 等能力。
-  落点：`build_chat_session` 已支持 `extra_tools`，增加开关。
-  依赖：无。状态：设计已定（轻量）。
+  落点：~~`build_chat_session` 加开关~~。
+  依赖：无。状态：**已重新界定（subsumed）**——swarm 工具必须绑 `SwarmRuntime`（spawn 进它），裸会话注入会得到无 runtime 的死工具。故"普通会话用 swarm"经 `SwarmRuntime.open_root` 起会话来提供，入口 = `cli swarm` + `POST /swarm`（C2）。不做裸 flag。
 
 ### D. 生态接轨
 

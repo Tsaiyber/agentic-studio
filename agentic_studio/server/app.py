@@ -144,6 +144,14 @@ class PatchSession(BaseModel):
     title: str
 
 
+class RunSwarm(BaseModel):
+    session_id: str
+    task: str
+    model: str | None = None
+    capabilities: list[str] | None = None
+    max_depth: int = 5
+
+
 def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAPI:
     """装配引擎 API。base_dir = 会话工作区根（每会话一个 write-<id> 子目录）。"""
     from agentic_studio import __version__
@@ -261,6 +269,40 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
         dest = adir / name
         dest.write_bytes(await file.read())
         return {"path": f"/attachments/{name}", "name": name, "size": dest.stat().st_size}
+
+    @app.post("/swarm")
+    def run_swarm(body: RunSwarm) -> dict:
+        """跑一个 swarm 到完成（coordinator 可 spawn 子 agent 协作），返回汇总报告 + 成员 + plan。
+
+        同步端点跑在 threadpool（引擎构造的 asyncio.run 在此线程安全；不在事件循环里直接驱动）。
+        run-to-completion 版（C2 第一步）：长任务前端转圈即可；WS 流式为后续增强。
+        """
+        from agentic_studio.infra.swarm import SwarmRuntime
+
+        caps = body.capabilities or resolve_units(skills_root)[0]
+        rt = SwarmRuntime(
+            base_dir=base_dir, skills_root=skills_root,
+            model=body.model or default_model, capabilities=tuple(caps),
+            max_depth=body.max_depth,
+        )
+        coord = rt.open_root(_safe_sid(body.session_id))
+        try:
+            chunks: list[str] = []
+            for ev in coord.prompt(body.task):  # coordinator 跑（可调 spawn_agent 等）
+                if ev.type == "text_delta":
+                    chunks.append(ev.text)
+            rt.join(timeout=300)                # 等所有 spawned 子 agent 跑完
+            if coord.inbox.pending():           # 子报告已回 → 让 coordinator 汇总
+                for ev in coord.prompt("请汇总各子 agent 的完成报告，给出最终结论。"):
+                    if ev.type == "text_delta":
+                        chunks.append(ev.text)
+            snap = rt.snapshot()
+            return {
+                "session_id": body.session_id, "report": "".join(chunks).strip(),
+                "agents": snap["agents"], "plans": snap["plans"],
+            }
+        finally:
+            rt.close()
 
     @app.websocket("/sessions/{sid}/chat")
     async def chat(ws: WebSocket, sid: str) -> None:
