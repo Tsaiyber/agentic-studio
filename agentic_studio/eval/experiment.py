@@ -39,6 +39,15 @@ def weakly_dominates(a: RunMetrics, b: RunMetrics) -> bool:
     )
 
 
+def _ties(a: RunMetrics, b: RunMetrics) -> bool:
+    """三轴（完成率/保真失败/高杠杆 open）完全相等 = 无可测差异。"""
+    return (
+        a.quality.completion_ratio == b.quality.completion_ratio
+        and a.faithfulness_failures == b.faithfulness_failures
+        and a.burden.high_leverage_open == b.burden.high_leverage_open
+    )
+
+
 def render_comparison(runs: list[RunMetrics]) -> str:
     """渲染条件对照表（markdown）。"""
     if not runs:
@@ -68,17 +77,25 @@ def falsification_verdict(runs: list[RunMetrics], full_label: str) -> str:
     if not ablations:
         return "仅有全机器条件，无削减条件可对照；falsify 需至少一个 ablation。"
 
-    dominators = [r.label for r in ablations if weakly_dominates(r, full)]
+    # 真占优 = 弱占优且非全等（至少一轴严格更好）；全等只是“无可测差异”，非反证。
+    dominators = [r.label for r in ablations if weakly_dominates(r, full) and not _ties(r, full)]
+    tied = [r.label for r in ablations if _ties(r, full)]
     lines = [f"基准（全机器）：{full_label}  完成率={full.quality.completion_ratio:.0%} "
              f"保真失败={full.faithfulness_failures} 高杠杆open={full.burden.high_leverage_open}"]
     if dominators:
         lines.append(
-            "⚠ 反证信号：以下削减条件弱占优于全机器（质量不劣且负担不高）——"
+            "⚠ 反证信号：以下削减条件严格占优于全机器（某轴更优、无一轴更差）——"
             f"机器在这些代理上未挣得其位：{', '.join(dominators)}。"
         )
-    else:
+    elif tied and len(tied) == len(ablations):
         lines.append(
-            "未见反证（≠ 证实）：无削减条件弱占优于全机器。这是支持假设的弱证据；"
+            "⊘ 无可测差异（inconclusive）：削减条件与全机器在各代理上完全相同——本次该机制未被"
+            "触发或对此内容无效（如无未着地数字可修）。须换更能触发该机制的任务/领域，或上人评金标准。"
+        )
+    else:
+        note = f"（其中 {', '.join(tied)} 与全机器无差异，inconclusive）" if tied else ""
+        lines.append(
+            f"未见反证（≠ 证实）：无削减条件占优于全机器{note}。这是支持假设的弱证据；"
             "金标准仍需人评可交付度与人付出的判断时间。"
         )
     lines.append(

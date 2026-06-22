@@ -90,7 +90,12 @@
 - **E3 核心假设的证伪实验**
   动机：验证项目的核心主张——draft-first、判断队列、人在环采样是否真正提升可操作复杂度上限（architecture.md §6）。这是当前最大的未决风险，战略优先级最高。
   落点：对照实验（对同一复杂任务开启/关闭 draft-first 与判断队列，测量人付出的判断次数与时间、产出可交付度）。
-  依赖：E1（轨迹数据）。状态：apparatus 已建（`agentic_studio/eval/`：`metrics.py` 从 brief_state / judgment_queue / trajectory 抽取自动代理度量——完成率、保真失败、高杠杆 open 项；`experiment.py` 比较表与“弱占优”证伪判读；`scripts/experiments/falsify.py` 比较器在现有产物上即可运行、无需 LLM；9 单测加真实 cropland 工作区实跑）。**phase-2 进展**：写作微环 guardrail toggle 已建（`compose.write_section` / `run_brief` 的 `guardrail` 参数——仅控制确定性自纠修复是否执行；number_check 始终测量并入队，故 OFF 无检测盲区，对照公平）。首个活体对照已跑（`scripts/experiments/falsify_run.py`，cropland 四川省 §1+§4，DeepSeek，verifier 关闭以隔离确定性护栏）：同一任务，护栏 ON → 自纠触发 3 轮、交付物未着地数字 0；OFF → 未着地数字 18（§1.2 一节即 16）、11 项高杠杆入队；二者完成率同为 80%。`repairs=3` 证明护栏确实触发（非生成偶然），在不损完成率下显著降低交付物保真失败，未见反证。**仍待**：draft-first 的 toggle 与 ablation；跨领域验证（堰塞湖洪水 abstracts / 长江 md 的 corpus 路径，需 `generate_v0` 加 toggle + bge-m3 运行时）；人评金标准（可交付度、人判断时间）。诚实边界：代理度量可反证，但不替代人对可交付度的最终判断。
+  依赖：E1（轨迹数据）。状态：apparatus 已建（`agentic_studio/eval/`：`metrics.py` 从 brief_state / judgment_queue / trajectory 抽取自动代理度量——完成率、保真失败、高杠杆 open 项；`experiment.py` 比较表与“弱占优”证伪判读；`scripts/experiments/falsify.py` 比较器在现有产物上即可运行、无需 LLM；9 单测加真实 cropland 工作区实跑）。**phase-2 进展**：写作微环 guardrail toggle 已建（`compose.write_section` / `run_brief` 的 `guardrail` 参数——仅控制确定性自纠修复是否执行；number_check 始终测量并入队，故 OFF 无检测盲区，对照公平）。toggle 已建于两路：`run_brief`（DB 路径）与 `generate_v0`（corpus 路径）。两次活体对照：
+（1）**cropland**（`falsify_run.py`，四川省 §1+§4，DeepSeek，verifier 关）——同任务同完成率 80%：护栏 ON → `repairs=3` 触发、交付物未着地数字 0；OFF → 18（§1.2 即 16）、高杠杆入队 11。`repairs=3` 证明差异源于护栏修复而非生成偶然 → 护栏在数字密集任务**挣得其位**。
+（2）**跨领域 堰塞湖洪水预测 corpus**（`falsify_run_corpus.py`，research-once-write-twice 完美隔离，bge-m3 缓存）——双方未着地数字均 0、`repairs=0`：护栏未被触发（定性综述无派生数字可修）→ **inconclusive**。
+**发现：护栏价值内容依赖**——数字密集 DB 派生任务高、定性学术综述近乎惰性（且这是安全的：无错可修时不动）。
+（3）apparatus 据此精化：`falsification_verdict` 区分「三轴全等的无可测差异(inconclusive)」与「严格 Pareto 占优(反证)」，避免把 0-0 平局误报为反证（+1 tie 单测）。
+**仍待**：draft-first 与判断队列 triage 两组件的 toggle 与 ablation；用户 `长江水利\md`（需新 embed）等更数字密集长文复跑；人评金标准（可交付度、人判断时间）。诚实边界：代理度量可反证，但不替代人对可交付度的最终判断。
 
 ### F. 装配与持久化
 

@@ -101,9 +101,17 @@ def test_falsification_verdict_no_counterevidence():
 
 def test_falsification_verdict_counterevidence():
     full = _run("full", 0.8, 2, 4)
-    better = _run("ablate", 0.9, 1, 2)               # 质量更好、负担更低 → 弱占优
+    better = _run("ablate", 0.9, 1, 2)               # 严格更优（某轴更好、无一轴更差）
     verdict = falsification_verdict([full, better], "full")
     assert "反证信号" in verdict and "ablate" in verdict
+
+
+def test_falsification_verdict_tie_is_inconclusive():
+    # 三轴全等（如护栏未触发：双方 0 失败）→ 无可测差异，inconclusive，非反证
+    full = _run("full", 1.0, 0, 0)
+    tie = _run("ablate", 1.0, 0, 0)
+    verdict = falsification_verdict([full, tie], "full")
+    assert "inconclusive" in verdict and "反证信号" not in verdict
 
 
 def test_render_comparison_and_condition():

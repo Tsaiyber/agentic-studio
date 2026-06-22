@@ -89,6 +89,7 @@ def generate_v0(
     model_spec: str,
     workspace: str,
     *,
+    guardrail: bool = True,  # False=关写作微环确定性自纠修复（E3 phase-2 ablation，corpus 路径）
     on_event: Callable[[str, Any], None] | None = None,
 ) -> dict:
     """逐节 研究→写作 → assemble → 落 workspace。返回路径与判断队列。"""
@@ -117,7 +118,7 @@ def generate_v0(
         if on_event:
             on_event("write_start", {"section": sid, "evidence": len(evidence)})
         text, items, stats = write_section(
-            sec, evidence, model_spec, verifier=verifier,
+            sec, evidence, model_spec, verifier=verifier, guardrail=guardrail,
             on_event=lambda t, a: on_event and on_event(f"W:{t}", a),
         )
         drafted.append({"section": sec, "text": text})
