@@ -72,3 +72,20 @@ def test_registry_duplicate_raises_unless_override():
     reg.register(derived, origin="cropland", override=True)
     assert reg.get("plotting").manifest.description == "cropland 专用绘图"
     assert reg.get("plotting").origin == "cropland"
+
+
+def test_plugin_targets_validation():
+    reg = UnitRegistry()
+    reg.register(UnitManifest(name="grounded-write", kind=UnitKind.WORKFLOW), origin="builtin")
+    reg.register(
+        UnitManifest(name="cropland", kind=UnitKind.PLUGIN, targets=["grounded-write"]),
+        origin="plugin",
+    )
+    assert reg.validate_targets() == []  # 指向已注册的 workflow 骨架 → 通过
+    reg.register(
+        UnitManifest(name="badplug", kind=UnitKind.PLUGIN, targets=["no-such-wf"]),
+        origin="plugin",
+    )
+    problems = reg.validate_targets()
+    assert len(problems) == 1
+    assert "badplug" in problems[0] and "no-such-wf" in problems[0]

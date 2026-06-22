@@ -27,6 +27,7 @@ infra/                      唯一可 import deepagents / langgraph / mirage / d
   │  （隐藏在 SessionEngine Protocol 之后，见 infra/session.py）
   │
 workflows/                  驱动器（编排，调用 infra）
+eval/                       证伪/评测度量层（metrics + experiment，仅依赖 core，roadmap E3）
 skills/ + prompts/          policy（SKILL.md）与提示词，外置
 server/                     引擎 API（FastAPI REST + WebSocket，包装 SessionEngine）
 desktop/                    Tauri 外壳与前端（开发中）

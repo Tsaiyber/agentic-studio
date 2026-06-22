@@ -64,6 +64,7 @@ class UnitManifest(BaseModel):
 
     # —— plugin 作 provider ——
     provides: list[str] = Field(default_factory=list)         # plugin:注册/派生哪些功能(§11)
+    targets: list[str] = Field(default_factory=list)  # plugin:注入哪些 workflow 骨架(§1)
 
     def routing_key(self) -> str:
         return self.routing or self.name
@@ -129,6 +130,20 @@ class UnitRegistry:
             e.manifest for e in self._units.values()
             if kind is None or e.manifest.kind == kind
         ]
+
+    def validate_targets(self) -> list[str]:
+        """校验每个 plugin 的 targets 均指向已注册的 workflow 骨架；返回问题列表(空=通过)。"""
+        workflows = {m.name for m in self.list(UnitKind.WORKFLOW)}
+        problems: list[str] = []
+        for e in self._units.values():
+            if e.manifest.kind is not UnitKind.PLUGIN:
+                continue
+            for t in e.manifest.targets:
+                if t not in workflows:
+                    problems.append(
+                        f"plugin '{e.manifest.name}' 的 targets 指向未注册的 workflow '{t}'"
+                    )
+        return problems
 
     def names(self) -> list[str]:
         return list(self._units)

@@ -494,8 +494,11 @@ def scan_plugins(skills_root: str) -> list[UnitManifest]:
                     resources.append(ResourceNeed(kind="db", ref=str(cfg["dsn_env"])))
             except Exception:  # noqa: BLE001
                 pass
+        # 扫到的 plugin 均含 outline.yaml（grounded-write 骨架的领域填充）→ 默认 targets；
+        # 将来 plugin 可在 outline.yaml 显式声明所适配的 workflow 骨架（roadmap A2/B1）。
         out.append(UnitManifest(
             name=d.name, kind=UnitKind.PLUGIN, description=desc, resources=resources,
+            targets=["grounded-write"],
         ))
     return out
 
