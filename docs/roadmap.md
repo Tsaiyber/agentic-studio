@@ -109,7 +109,7 @@
 - **F2 分层记忆统一接口**
   动机：短期 / 工作 / 长期三层记忆当前各自为政（platform.md §9）。
   落点：统一读写接口；跨会话长期记忆先设计后建。
-  依赖：无。状态：待设计。
+  依赖：无。状态：**统一接口已建**（`infra/memory.py::Memory`：工作记忆 note/read/notes 落 `workspace/memory`、短期 recent 经 `history_fn`、长期 recall 经注入 searcher；3 单测）。仍待：跨会话**持久**长期索引、接入会话装配默认提供 Memory。
 
 ### G. 桌面与分发
 

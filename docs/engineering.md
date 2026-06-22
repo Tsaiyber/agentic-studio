@@ -54,6 +54,7 @@ desktop/                    Tauri 外壳与前端（开发中）
 | `swarm/` | 动态多 agent（见 [multi-agent.md](multi-agent.md)）：registry / runtime / plan / conflict / worktree | 本次新增 |
 | `providers/catalog.py` | 模型目录：model 到 {tier, auth_env, ctx} 的映射，按角色路由 | 本次新增 |
 | `trajectory.py` | 决策轨迹记录器：消费 SessionEvent 聚合落 JSONL（roadmap E1，接入 `DeepAgentsSession.prompt` 旁路） | 本次新增 |
+| `memory.py` | 分层记忆门面 `Memory`：工作(VFS)/短期(history_fn)/长期(searcher) 统一读写（roadmap F2） | 本次新增 |
 
 ## 3. 子系统实现位置
 
