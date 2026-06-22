@@ -2,7 +2,7 @@
 
 本文定义 agentic-studio 的多 agent 组织。核心立场（用户定调）：**动态多 agent 要上，但不取代
 现有确定性 fanout —— 两条路都需要，且要分清各自的场景与边界。** 借鉴 jcode（[[reference-jcode-architecture]]，
-`../jcode`），但映射到我们的 deepagents/Mirage/Python 栈，并服从既有 harness（harness.md 的
+`../jcode`），但映射到我们的 deepagents/Mirage/Python 栈，并服从既有 harness（[`platform.md`](platform.md) §7 的
 `execution_mode` 三档 + 四道权限围栏）。
 
 最近更新：2026-06-22 · 状态：设计稿（待评审后分阶段建）
@@ -14,12 +14,12 @@
 | 机制 | 形态 | 适用 | execution_mode |
 |---|---|---|---|
 | **A. 子 agent 委派**（deepagents 原生 SubAgent） | 进程内嵌套调用，子返回父 | 一个回合内的有界子任务（"帮我查一下 X 再继续"） | autonomous |
-| **B. 确定性 map-reduce fanout**（`infra/research/fanout.py`，已有） | planner 控树、**代码** spawn 叶子、barrier + 确定性 merge | **有界、可复现、可审计**的并行分解（研究 grounding，architecture §7） | scripted/guarded |
+| **B. 确定性 map-reduce fanout**（`infra/research/fanout.py`，已有） | planner 控树、**代码** spawn 叶子、barrier + 确定性 merge | **有界、可复现、可审计**的并行分解（研究 grounding，engineering §3.2） | scripted/guarded |
 | **C. 动态 swarm**（新） | 独立**对等 session**、递归 spawn 树、互相通信、共享演进 plan | **开放式、长跑、需协商**的协作（结构在过程中涌现） | autonomous |
 
 **关键：三者嵌套，不并列替代。**
 - C（swarm）是**外层动态层**；B（确定性 fanout）是 swarm agent 可调用的**有界工具**；A 是单 agent 的快捷委派。
-- 研究 grounding 这种「要可复现、要 bounded 成本」的部分**始终走 B**（architecture §7 刻意选的，保住可复现/可审计）；swarm 只在「要协商、要涌现」时上。
+- 研究 grounding 这种「要可复现、要 bounded 成本」的部分**始终走 B**（设计上刻意选的，保住可复现/可审计；engineering §3.2）；swarm 只在「要协商、要涌现」时上。
 - 一句话：**B 是可复现的内核，C 是动态的外壳，C 里可以调 B。** 绝不用 C 把 B 冲掉。
 
 **为什么两条都要**：B 给确定性/可复现/有界（grounding 命脉）；C 给开放式协作（B 的刚性装不下的任务）。
@@ -45,7 +45,7 @@
 ### 2.3 spawn 原语（工具）
 `spawn_agent(scope, model?, mode?)` → `build_chat_session` 建子 session，登记父边 + swarm_id + depth。
 - **深度/预算封顶**（= jcode MAX_DEPTH=5，对应我们的第 4 道围栏）：runaway spawn 是头号风险，硬封顶。
-- 只在 `autonomous` 档可用；`guarded/scripted` 仍只能走 B（受控 fanout、禁裸 spawn，harness §12.4）。
+- 只在 `autonomous` 档可用；`guarded/scripted` 仍只能走 B（受控 fanout、禁裸 spawn，platform §7.2）。
 - 子 session 复用我们已有的 Mirage workspace + SqliteSaver（每 session 隔离 VFS + 线程态）。
 
 ### 2.4 通信
@@ -73,7 +73,7 @@ DM / broadcast / channel / 共享 context key，全部经 §2.1 软中断投递�
 
 ## 4. 服从既有 harness（不另起炉灶）
 - **execution_mode**：`autonomous`=可 swarm（spawn+通信）；`guarded/scripted`=只受控 fanout（B），禁裸 spawn。
-- **四道权限围栏**（harness §12.3）照旧框住 swarm：① 挂载集 ② policy 门 ③ sandbox ④ **预算/深度上限**（spawn 树的封顶就是第 4 道）。
+- **四道权限围栏**（platform §7.2）照旧框住 swarm：① 挂载集 ② policy 门 ③ sandbox ④ **预算/深度上限**（spawn 树的封顶就是第 4 道）。
 - **UnitRegistry**：swarm 能力作一个 capability 单元（spawn/dm/plan 工具集 + SKILL.md policy）。
 - **判断队列**：复用 §2.1 软中断注入；GATE② 与 agent 间通信走同一投递管。
 
