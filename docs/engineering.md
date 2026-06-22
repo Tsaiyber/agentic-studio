@@ -125,9 +125,8 @@ desktop/                    Tauri 外壳与前端（开发中）
 
 - **Mirage 的 monkeypatch `open`**：为全局 patch，曾导致 `python open('/db/..')` 在子进程中失败；在并发的桌面与 swarm 场景下风险最高。
 - **同步引擎加内部 asyncio.run**：导致 server WS、swarm、研究 fanout 均需在工作线程中驱动，限制了并发模型的上限。
-- **deepagents 版本变更成本**：pin `>=0.6.7,<0.7`（0.7 移除了 `ls_info`）；是栈中最可能引发返工的部分。
+- **deepagents 版本 pin（上游阻塞，已缓解）**：pin `>=0.6.7,<0.7`——0.7 移除 `backend.ls_info` 而 Mirage 仍依赖，故升级被**上游阻塞**、非未处理债；缓解 = `SessionEngine` Protocol 隔离边界（换 harness 不动 core/业务）。待 Mirage 适配或加 ls_info 兼容垫后方可解 pin。
 - **每个新能力的安全中介需手工构建**（§3.3）。
-- **`core/workflow.py`** 的遗留 manifest 前身与 `UnitRegistry` 并存，待逐步退役。
-- **核心假设未验证**（architecture.md §6）：draft-first 与判断队列的可证伪实验尚未进行。
+- **核心假设的灵魂未验证**（architecture.md §6）：E3 已建证伪 apparatus + 跑了判断队列**机器侧**（确定性护栏）三领域 ablation（内容依赖）；但 **draft-first 对照与人评金标准未做**（前者需 plan-first 变体、后者需真人）——核心赌注最关键部分仍未测。
 - **swarm 涌现行为未端到端验证**：机制层单测充分，但“模型自主决定 spawn 以进行多 agent 协作”的完整 demo 尚未运行（结果不稳定、成本高）。
 - **待接线与待建项**：详见 [roadmap.md](roadmap.md)，含执行模式 enforcement、`build(SessionSpec)` 全装配、数据计算骨架与受控计算 sandbox、MCP-backed capability adapter、trajectory recorder、plugin 与 workflow 绑定契约、分层记忆接口、swarm 接入 server 等（平台侧摘要见 platform.md §11）。

@@ -15,19 +15,19 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 
-class UnitKind(str, Enum):
+class UnitKind(StrEnum):
     CAPABILITY = "capability"  # 一组工具 + prompt 片段 + 资源(原子或带内部环)
     WORKFLOW = "workflow"      # 编排单位(组合 capability;scripted 时带私有子图)
     PLUGIN = "plugin"          # 领域包,作 provider(注册/派生其它功能 + 知识)
 
 
-class ExecutionMode(str, Enum):
+class ExecutionMode(StrEnum):
     """自治档(§12)。默认 autonomous;强约束任务声明 guarded/scripted。"""
 
     AUTONOMOUS = "autonomous"  # 涌现,无预定义;agent 自主 plan/调用/委派
@@ -82,7 +82,7 @@ class SessionSpec(BaseModel):
     corpus_dir: str | None = None
     enable_web: bool = False
     title: str = ""
-    created: str = ""                                            # 外部注入时间戳(脚本内不可 Date.now)
+    created: str = ""          # 外部注入时间戳(脚本内不可 Date.now)
 
 
 @dataclass
