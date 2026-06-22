@@ -97,7 +97,7 @@
 **发现（三领域）：护栏价值内容依赖**——数字密集内容（cropland DB 18→0、长江工程参数 1→0，均 `repairs>0` 触发）挣得其位，不论来源是 DB 还是检索 md；定性综述（洪水）惰性（无错可修=安全行为）。
 （4）**组件 sweep**（`falsify_sweep.py`，cropland §1，full/no-guard/no-expand）：guardrail 管保真（no-guard 泄漏 2 未着地数字、高杠杆入队 2），expand 管完整性（no-expand 体量 −26%、+1 字数不足缺口）——apparatus 三轴擅测保真+负担，完整性仅 chars 可见、不进占优判读。
 （5）apparatus 精化：`falsification_verdict` 区分「三轴全等=无可测差异(inconclusive)」与「严格 Pareto 占优=反证」，避免把 0-0 平局误报为反证（+1 tie 单测）。
-**仍待**：draft-first 的 toggle 与 ablation；判断队列 triage 质量（需人评）；全 16MB 长江语料整库跑需 embed 优化（分批/瘦身）；人评金标准（可交付度、人判断时间）。诚实边界：代理度量可反证，但不替代人对可交付度的最终判断。
+**灵魂证伪（需人类被试，AI 无法独力完成）**：核心赌注是「draft-first + 判断队列 + 人在环采样抬高**人**可操作的复杂度上限」——本质是人的判断带宽，代理度量测不到（造 proxy-only draft-first 会测错对象、误导）。**研究设计（已定、待跑）**：同一复杂任务，N 名被试 × 2 条件（draft-first vs plan-first＝先批大纲再写）；用 E1 trajectory recorder + 判断队列裁决日志记「人付出的判断次数/时间」，盲评产出可交付度；比「单位人判断撬动的可交付复杂度」。**需**：plan-first 变体（中件代码）+ 被试招募 + 盲评流程。**非人评的剩余**：plan-first 变体代码、长江整库 embed 优化（分批/瘦身）。诚实边界：代理度量可反证，但不替代人对可交付度的最终判断。
 
 ### F. 装配与持久化
 
