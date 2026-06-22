@@ -6,7 +6,7 @@
 from agentic_studio.core.index import IndexEntry
 from agentic_studio.core.judgment import JudgmentItem
 from agentic_studio.core.state import Session, SessionState, Turn, TurnDecision
-from agentic_studio.core.task import ResearchScope, TaskSpec
+from agentic_studio.core.task import ResearchBrief, ResearchScope, TaskSpec
 from agentic_studio.core.unit import (
     ExecutionMode,
     ResourceNeed,
@@ -16,7 +16,6 @@ from agentic_studio.core.unit import (
     UnitManifest,
     UnitRegistry,
 )
-from agentic_studio.core.workflow import GroundedWriteRequest, ResearchBrief
 
 __all__ = [
     # index
@@ -26,6 +25,7 @@ __all__ = [
     # task
     "TaskSpec",
     "ResearchScope",
+    "ResearchBrief",  # deepresearch 输入 schema
     # state
     "Session",
     "SessionState",
@@ -39,7 +39,4 @@ __all__ = [
     "UnitEntry",
     "UnitRegistry",
     "SessionSpec",
-    # workflow 输入 schema（注册表已统一到 core.unit.UnitRegistry）
-    "ResearchBrief",
-    "GroundedWriteRequest",
 ]

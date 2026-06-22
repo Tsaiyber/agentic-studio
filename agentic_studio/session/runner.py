@@ -12,9 +12,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agentic_studio.core import TaskSpec
+from agentic_studio.core import ResearchBrief, TaskSpec
 from agentic_studio.core.unit import ExecutionMode, UnitRegistry
-from agentic_studio.core.workflow import ResearchBrief
 from agentic_studio.infra.session import SessionEngine
 from agentic_studio.session.build import DEFAULT_MODEL, build_session
 from agentic_studio.workflows.chat_runtime import DEFAULT_UNIT_REGISTRY

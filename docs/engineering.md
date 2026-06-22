@@ -17,8 +17,7 @@ session/build.py            装配，返回 SessionEngine Protocol（业务层�
   │
 core/                       纯 Pydantic 契约，零 infra 依赖
   ├ unit.py                 UnitManifest / UnitRegistry / SessionSpec（platform.md §2-3）
-  ├ workflow.py             遗留 manifest 前身（迁移残留，逐步退役）
-  ├ task.py / state.py      TaskSpec / 会话状态
+  ├ task.py / state.py      TaskSpec / ResearchBrief（deepresearch 输入）/ 会话状态
   ├ judgment.py             JudgmentItem（判断队列条目，稳定 crc32 id）
   ├ index.py                IndexEntry（题录与节点）
   └ trajectory.py           TrajectoryStep / TrajectoryRecord（决策轨迹契约，roadmap E1）

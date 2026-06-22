@@ -182,8 +182,7 @@ def research(
             "[yellow]TAVILY_API_KEY 未设置：无 web 来源，仅用 --corpus / --db 本地来源。[/]"
         )
 
-    from agentic_studio.core import ResearchScope, TaskSpec
-    from agentic_studio.core.workflow import ResearchBrief
+    from agentic_studio.core import ResearchBrief, ResearchScope, TaskSpec
     from agentic_studio.session.runner import build_workflow_session, deepresearch_opening
 
     sid = f"research-{uuid.uuid4().hex[:8]}"

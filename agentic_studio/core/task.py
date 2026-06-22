@@ -18,11 +18,25 @@ class ResearchScope(BaseModel):
     mcp_servers: list[str] = Field(default_factory=list)
 
 
+class ResearchBrief(BaseModel):
+    """deepresearch 的输入 schema（架构 §5.5）：指令注入，可从文档或对话灌入。
+
+    （原在 core/workflow.py；该文件除此外仅余已废弃的输入 schema，已退役并入此处。）
+    """
+
+    topic: str
+    content_requirements: str = Field(default="", description="要覆盖什么（可详细注入）")
+    structure: str | None = Field(default=None, description="outline / 章节约束；None = 自由")
+    style_guide: str | None = Field(default=None, description="语气/术语，或指向一篇参考文档")
+    source_scope: ResearchScope = Field(default_factory=ResearchScope)
+    output_constraints: dict = Field(default_factory=dict, description="长度/格式")
+
+
 class TaskSpec(BaseModel):
     """统一任务规范。
 
     - workflow_id: 选统一注册表（core.unit.UnitRegistry）里的功能单位（kind=workflow）。
-    - inputs: 由该 workflow 的输入 schema（如 ResearchBrief / GroundedWriteRequest）校验。
+    - inputs: 由该 workflow 的输入 schema（如 ResearchBrief）校验。
     """
 
     task_id: str

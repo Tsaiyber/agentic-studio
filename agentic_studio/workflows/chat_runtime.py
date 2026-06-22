@@ -417,8 +417,7 @@ def make_metric_query_tools(
 def build_default_unit_registry() -> UnitRegistry:
     """内置功能单位（harness.md §7）：capability 带工具工厂；workflow 先 manifest-only（经驱动器调）。
 
-    这是"单一注册表替掉两套"的落点（§29）：capability 侧合并自旧 CAPABILITY_TOOLSETS，
-    workflow 侧并入旧 core.workflow.DEFAULT_REGISTRY 的 id。
+    这是"单一注册表替掉两套"的落点：capability 与 workflow 同表，以 kind 区分。
     """
     reg = UnitRegistry()
     reg.register(

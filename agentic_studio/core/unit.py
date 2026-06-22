@@ -4,7 +4,7 @@
 以 `kind` 区分。这替掉历史上两套机制(`core.workflow.WorkflowRegistry` 与
 `workflows.chat_runtime.CAPABILITY_TOOLSETS`,迁移见 §29/§30)。
 
-分层(同 core 其余 + `core.workflow` 的两层切法):
+分层(契约层与装配态两层切法):
 - `UnitManifest`(Pydantic,**可序列化**):声明层,进 registry / `.session.json`;**不持 Callable**。
 - `UnitRegistry` / `UnitEntry`(dataclass,装配态):把 manifest 绑定到**工厂**(产工具/工序/子图)。
 
