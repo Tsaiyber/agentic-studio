@@ -115,6 +115,35 @@ def test_build_rejects_scripted():
         build(spec, skills_root="/skills", registry=reg)
 
 
+def test_build_guarded_rejects_extra_tools():
+    # 闸（platform §8.1）：guarded 档禁运行期注入工具（含裸 spawn）
+    from agentic_studio.core.unit import SessionSpec
+    from agentic_studio.session.build import build
+    reg = UnitRegistry()
+    reg.register(
+        UnitManifest(name="g", kind=UnitKind.CAPABILITY, execution_mode=ExecutionMode.GUARDED),
+        origin="builtin",
+    )
+    spec = SessionSpec(session_id="t", workspace_root="/tmp/x", units=["g"])
+    with pytest.raises(ValueError, match="guarded"):
+        build(spec, skills_root="/skills", registry=reg, extra_tools=[lambda: None])
+
+
+def test_build_validates_db_resource():
+    # F1：已解析功能声明的 db 资源不可满足 → 装配期清晰报错
+    from agentic_studio.core.unit import ResourceNeed, SessionSpec
+    from agentic_studio.session.build import build
+    reg = UnitRegistry()
+    reg.register(
+        UnitManifest(name="needs-db", kind=UnitKind.CAPABILITY,
+                     resources=[ResourceNeed(kind="db", ref="NOPE_DSN")]),
+        origin="builtin",
+    )
+    spec = SessionSpec(session_id="t", workspace_root="/tmp/x", units=["needs-db"])
+    with pytest.raises(ValueError, match="NOPE_DSN"):
+        build(spec, skills_root="/skills", registry=reg)
+
+
 def test_plugin_targets_validation():
     reg = UnitRegistry()
     reg.register(UnitManifest(name="grounded-write", kind=UnitKind.WORKFLOW), origin="builtin")

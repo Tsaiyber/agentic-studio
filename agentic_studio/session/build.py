@@ -54,6 +54,24 @@ def resolve_units(units: list[str], registry: UnitRegistry) -> tuple[list[str], 
     return caps, mode
 
 
+def _validate_resources(
+    unit_names: list[str], registry: UnitRegistry, db_specs: list[tuple[str, str]]
+) -> None:
+    """装配期资源校验（F1 / platform §10）：已解析功能声明的资源须可满足，否则在装配期清晰报错
+    （而非在工具调用时神秘失败）。当前覆盖 db 资源——其 `ref`（dsn_env）须在环境变量或 db_specs。
+    """
+    import os
+
+    aliases = {a for a, _ in db_specs}
+    problems: list[str] = []
+    for name in unit_names:
+        for r in registry.get(name).manifest.resources:
+            if r.kind == "db" and not os.environ.get(r.ref) and r.ref not in aliases:
+                problems.append(f"功能 '{name}' 需 db 资源 {r.ref}（env 未设、不在 db_specs）")
+    if problems:
+        raise ValueError("资源不可满足（platform §10 装配校验）：\n" + "\n".join(problems))
+
+
 def _construct(
     *,
     session_id: str,
@@ -150,8 +168,9 @@ def build(
     - 解析 spec.units（composes 递归）→ capability 工具；按最严执行档分派引擎。
     - 执行档：autonomous / guarded 走 deepagents 默认循环；**scripted 暂无消费者 →
       NotImplementedError**（不预建私有子图引擎，roadmap C1）。
-    - 权限围栏（platform §8.2）：闸1 挂载集=仅注入已解析单位的工具；闸3 sandbox=allow_exec
-      默认 deny（不给裸命令执行，防经子进程绕过安全中介）。
+    - 权限围栏（platform §8.2）：闸1 挂载集=仅注入已解析单位的工具，且 **guarded 档额外禁运行期
+      注入工具（extra_tools / 裸 spawn）**；闸3 sandbox=allow_exec 默认 deny。
+    - 资源校验（F1）：声明的 db 资源须可满足（dsn_env 在 env/db_specs），否则装配期报错。
     - /skills、/corpus 只读挂载；持久线程态 SqliteSaver；closers 传引用（运行中登记的关闭器
       也在 close 时执行）。写 .session.json 记产品语义。
     """
@@ -165,6 +184,13 @@ def build(
         raise NotImplementedError(
             f"units={spec.units} 含 scripted 档：graph_factory 私有子图尚无消费者（roadmap C1）。"
         )
+    # 闸（platform §8.1）：guarded 禁运行期注入工具（含裸 spawn）——只用声明的能力工具。
+    if mode is ExecutionMode.GUARDED and extra_tools:
+        raise ValueError(
+            "guarded 档禁止运行期注入工具（extra_tools，含裸 spawn）；"
+            "只用 manifest 声明的能力工具（platform §8.1）。"
+        )
+    _validate_resources(caps, reg, spec.db_specs)  # F1：声明资源须可满足，否则装配期报错
 
     # 解析通过 → 拉起重依赖构造引擎（保持 build.py 的延迟 import 纪律）
     from agentic_studio import prompts

@@ -56,7 +56,7 @@
 - **C1 execution_mode 真实 enforcement**
   动机：当前 guarded / scripted 为占位（platform.md §8.1）。
   落点：定义 guarded 的强制工序集；接通 scripted 的 `graph_factory`；平台拒绝“声明强约束却走全自主路径”的装配。
-  依赖：guarded 工序集的定义。状态：设计已定（部分待设计）。
+  依赖：guarded 工序集的定义。状态：**部分已建**——`build()` 使 execution_mode 真差异化：scripted→`NotImplementedError`；guarded 禁运行期注入工具（裸 spawn）+ allow_exec=False。仍待：scripted 的 `graph_factory` 与 guarded「强制工序集」（无消费者前不预建，纪律 8）。
 
 - **C2 swarm 接入 server**
   动机：使桌面应用可启动 swarm（CLI 已打通）。
@@ -104,7 +104,7 @@
 - **F1 build(SessionSpec) 全装配**
   动机：完整的声明式装配与续跑（platform.md §10）。
   落点：组合递归并入、资源懒建、续跑全接线。
-  依赖：无。状态：**主路径已建**（`session/build.py::build(spec)`：`resolve_units` 展开 composes、按最严执行档分派、scripted→NotImplementedError、闸1/闸3 应用；`build_chat_session` 收敛为薄封装；3 单测 + no-LLM 构造 smoke，97 测全过）。仍待：资源可满足性校验、组合的多 plugin 运行期编排（A3）、续跑全接线。
+  依赖：无。状态：**主路径已建**（`session/build.py::build(spec)`：`resolve_units` 展开 composes、按最严执行档分派、scripted→NotImplementedError、闸1/闸3 应用；`build_chat_session` 收敛为薄封装；db 资源校验（dsn_env 在 env/db_specs，装配期报错）+ guarded 禁运行期工具；单测 + no-LLM 构造 smoke，99 测全过）。仍待：非 db 资源校验、组合的多 plugin 运行期编排（A3）、续跑全接线。
 
 - **F2 分层记忆统一接口**
   动机：短期 / 工作 / 长期三层记忆当前各自为政（platform.md §9）。
