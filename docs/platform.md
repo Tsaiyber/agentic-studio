@@ -218,7 +218,7 @@ class SessionSpec(BaseModel):
 - scripted：由该 workflow 的 `graph_factory` 产生一张私有 langgraph 子图。
 - langgraph 始终是底层引擎（默认循环经 deepagents，或 scripted 子图），不被替换。
 
-`session/build.py::build(spec, *, skills_root, registry=…, extra_tools=…, system_prompt=…)` 是统一装配主路径：`resolve_units` 展开 units（workflow 的 composes 递归并入）→ capability 工具；按最严执行档分派（autonomous/guarded 走 deepagents 默认循环；**scripted 暂无消费者 → `NotImplementedError`**，不预建私有子图引擎）；应用闸1（仅注入已解析单位的工具；**guarded 额外禁运行期注入工具/裸 spawn**）、闸3（`allow_exec` 默认 deny），并做 db 资源校验（声明的 dsn_env 须在 env 或 db_specs，否则装配期报错）。`build_chat_session` 已收敛为 `build()` 的薄封装。仍为 target：非 db 资源校验、组合的多 plugin 运行期编排、续跑全接线（roadmap F1/A3）。
+`session/build.py::build(spec, *, skills_root, registry=…, extra_tools=…, system_prompt=…)` 是统一装配主路径：`resolve_units` 展开 units（workflow 的 composes 递归并入）→ capability 工具；按最严执行档分派（autonomous/guarded 走 deepagents 默认循环；**scripted 暂无消费者 → `NotImplementedError`**，不预建私有子图引擎）；应用闸1（仅注入已解析单位的工具；**guarded 额外禁运行期注入工具/裸 spawn**）、闸3（`allow_exec` 默认 deny），并做 db/corpus 资源校验（dsn_env 须在 env 或 db_specs；corpus 路径须存在；否则装配期报错）。`build_chat_session` 已收敛为 `build()` 的薄封装。仍为 target：跨 plugin 组合（A3，依赖 A2）、续跑全接线（roadmap F1/A3）。
 
 ## 11. 待建项
 

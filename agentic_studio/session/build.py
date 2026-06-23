@@ -58,9 +58,10 @@ def _validate_resources(
     unit_names: list[str], registry: UnitRegistry, db_specs: list[tuple[str, str]]
 ) -> None:
     """装配期资源校验（F1 / platform §10）：已解析功能声明的资源须可满足，否则在装配期清晰报错
-    （而非在工具调用时神秘失败）。当前覆盖 db 资源——其 `ref`（dsn_env）须在环境变量或 db_specs。
+    （而非在工具调用时神秘失败）。覆盖 db（dsn_env 在 env/db_specs）与 corpus（路径须存在）。
     """
     import os
+    from pathlib import Path
 
     aliases = {a for a, _ in db_specs}
     problems: list[str] = []
@@ -68,6 +69,8 @@ def _validate_resources(
         for r in registry.get(name).manifest.resources:
             if r.kind == "db" and not os.environ.get(r.ref) and r.ref not in aliases:
                 problems.append(f"功能 '{name}' 需 db 资源 {r.ref}（env 未设、不在 db_specs）")
+            elif r.kind == "corpus" and not Path(r.ref).exists():
+                problems.append(f"功能 '{name}' 需 corpus 资源 {r.ref}（路径不存在）")
     if problems:
         raise ValueError("资源不可满足（platform §10 装配校验）：\n" + "\n".join(problems))
 

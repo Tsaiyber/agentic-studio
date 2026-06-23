@@ -144,6 +144,21 @@ def test_build_validates_db_resource():
         build(spec, skills_root="/skills", registry=reg)
 
 
+def test_build_validates_corpus_resource(tmp_path):
+    # F1：corpus 资源路径不存在 → 装配期清晰报错（非 db 资源校验）
+    from agentic_studio.core.unit import ResourceNeed, SessionSpec
+    from agentic_studio.session.build import build
+    reg = UnitRegistry()
+    reg.register(
+        UnitManifest(name="needs-corpus", kind=UnitKind.CAPABILITY,
+                     resources=[ResourceNeed(kind="corpus", ref=str(tmp_path / "nope"))]),
+        origin="builtin",
+    )
+    spec = SessionSpec(session_id="t", workspace_root="/tmp/x", units=["needs-corpus"])
+    with pytest.raises(ValueError, match="corpus"):
+        build(spec, skills_root="/skills", registry=reg)
+
+
 def test_plugin_targets_validation():
     reg = UnitRegistry()
     reg.register(UnitManifest(name="grounded-write", kind=UnitKind.WORKFLOW), origin="builtin")
