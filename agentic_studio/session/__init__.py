@@ -4,10 +4,11 @@
 本层可依赖 infra（选具体引擎），但对外返回 SessionEngine Protocol，业务侧只认抽象。
 """
 
+# 注意：不在此导出 build 函数——它与子模块 build.py 同名，导出会遮蔽
+# `import agentic_studio.session.build`（模块）。需要它请用 `from ...session.build import build`。
 from agentic_studio.session.build import (
     DEFAULT_MODEL,
     apply_resource_delta,
-    build,
     build_chat_session,
     build_session,
     reconfigure_session,
@@ -17,7 +18,6 @@ from agentic_studio.session.runner import build_workflow_session, deepresearch_o
 __all__ = [
     "build_session",
     "build_chat_session",
-    "build",
     "apply_resource_delta",
     "reconfigure_session",
     "DEFAULT_MODEL",

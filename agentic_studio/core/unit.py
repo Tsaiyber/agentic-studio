@@ -80,7 +80,7 @@ class SessionSpec(BaseModel):
     model: str = "deepseek:deepseek-chat"
     db_specs: list[tuple[str, str]] = Field(default_factory=list)  # (alias, dsn)
     corpus_dir: str | None = None
-    mounts: dict[str, str] = Field(default_factory=dict)  # 额外只读挂载：VFS 前缀→宿主路径（热加载）
+    mounts: dict[str, str] = Field(default_factory=dict)  # 额外只读挂载：前缀→宿主路径（热加载）
     enable_web: bool = False
     title: str = ""
     created: str = ""          # 外部注入时间戳(脚本内不可 Date.now)
