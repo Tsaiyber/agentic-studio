@@ -7,6 +7,7 @@ create_deep_agent（+ checkpointer 做会话线程持久化）。运行用同步
 
 from __future__ import annotations
 
+import json
 import warnings
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
@@ -174,6 +175,7 @@ class DeepAgentsSession:
         yield emit(SessionEvent(type="turn_start"))
         agent_input = {"messages": [{"role": "user", "content": message}]}
         started_tools: set[str] = set()
+        args_buf: dict[str, str] = {}   # tcid → 累积的 tool 调用 args 片段（供 tool_end 整合）
         # 兜底：万一其它 backend 方法（grep_raw/glob_info）也触发弃用告警，统一压住。
         # 主因 ls_info 已由 StudioBackend 用新名 ls 根治。
         warnings.simplefilter("ignore")
@@ -188,19 +190,27 @@ class DeepAgentsSession:
                     delta = _text_of(getattr(msg, "content", ""))
                     if delta:
                         yield emit(SessionEvent(type="text_delta", text=delta))
-                    # 工具调用开始（AI chunk 上出现 tool_call_chunks）
+                    # 工具调用开始 + 累积 args（tool_call_chunks 分片到达）
                     for tc in getattr(msg, "tool_call_chunks", None) or []:
                         name = tc.get("name")
                         tcid = tc.get("id") or name
+                        if tcid is not None:
+                            args_buf[tcid] = args_buf.get(tcid, "") + (tc.get("args") or "")
                         if name and tcid not in started_tools:
                             started_tools.add(tcid)
                             yield emit(SessionEvent(type="tool_start", tool_name=name))
-                    # 工具结果（ToolMessage）
+                    # 工具结果：附完整 args（供前端生成式渲染，如 plot 内联出图）
                     if kind == "ToolMessage":
+                        raw = args_buf.get(getattr(msg, "tool_call_id", ""), "")
+                        try:
+                            parsed = json.loads(raw) if raw else {}
+                        except (ValueError, TypeError):
+                            parsed = {}
                         yield emit(SessionEvent(
                             type="tool_end",
                             tool_name=getattr(msg, "name", ""),
                             is_error=getattr(msg, "status", "") == "error",
+                            data={"args": parsed} if isinstance(parsed, dict) else {},
                         ))
                 # "updates" 模式暂不展开；保留以便将来取 subagent/中断事件
         except Exception as exc:  # noqa: BLE001 —— 顶层把异常转成 error 事件，不吞

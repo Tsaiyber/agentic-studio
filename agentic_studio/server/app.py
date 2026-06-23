@@ -487,12 +487,15 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
         （`aprompt()` 异步桥），把 SessionEvent 映成 AG-UI 事件编码成 SSE 流回。新增并行端点、不动
         现有 `/sessions/{sid}/chat` WS。状态/资源面板(STATE_SNAPSHOT)与 HITL 为 phase 2。
         """
+        import json
+
         from ag_ui.core import (
             RunAgentInput,
             RunErrorEvent,
             RunFinishedEvent,
             RunStartedEvent,
             TextMessageChunkEvent,
+            ToolCallArgsEvent,
             ToolCallEndEvent,
             ToolCallStartEvent,
         )
@@ -525,8 +528,12 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
                         yield enc.encode(ToolCallStartEvent(
                             tool_call_id=tc["id"], tool_call_name=ev.tool_name or "tool"))
                     elif ev.type == "tool_end":
-                        yield enc.encode(ToolCallEndEvent(
-                            tool_call_id=tc["id"] or f"{inp.run_id}-tc0"))
+                        tcid = tc["id"] or f"{inp.run_id}-tc0"
+                        args = (ev.data or {}).get("args")
+                        if args:   # 完整 args → 供前端生成式渲染（如 plot 内联出图）
+                            yield enc.encode(ToolCallArgsEvent(
+                                tool_call_id=tcid, delta=json.dumps(args, ensure_ascii=False)))
+                        yield enc.encode(ToolCallEndEvent(tool_call_id=tcid))
                     elif ev.type == "error":
                         yield enc.encode(RunErrorEvent(message=ev.text or "error"))
                         return

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { PlotView } from "./PlotView";
+
 const ENGINE = "http://127.0.0.1:8765";
 
 interface Entry {
@@ -15,7 +17,7 @@ type FilesResp =
   | { type: "binary"; suffix: string; size: number }
   | { type: "missing" };
 
-type Kind = "md" | "csv" | "image" | "text";
+type Kind = "md" | "csv" | "image" | "json" | "text";
 interface Preview {
   name: string;
   kind: Kind;
@@ -27,8 +29,20 @@ const kindOf = (name: string): Kind => {
   if (n.endsWith(".md") || n.endsWith(".markdown")) return "md";
   if (n.endsWith(".csv")) return "csv";
   if (/\.(png|jpe?g|gif|webp)$/.test(n)) return "image";
+  if (n.endsWith(".json")) return "json";
   return "text";
 };
+
+// .json：若是 Plotly 图规格（含 data 数组）→ 渲染图；否则美化 JSON。
+function JsonView({ text }: { text: string }) {
+  try {
+    const obj = JSON.parse(text);
+    if (obj && Array.isArray(obj.data)) return <PlotView figure={obj} />;
+    return <pre>{JSON.stringify(obj, null, 2)}</pre>;
+  } catch {
+    return <pre>{text}</pre>;
+  }
+}
 
 function CsvTable({ csv }: { csv: string }) {
   const rows = csv
@@ -154,6 +168,7 @@ export function DataPanel({ sessionId }: { sessionId: string }) {
             </div>
           )}
           {preview.kind === "csv" && <CsvTable csv={preview.body} />}
+          {preview.kind === "json" && <JsonView text={preview.body} />}
           {preview.kind === "text" && <pre>{preview.body}</pre>}
         </div>
       )}

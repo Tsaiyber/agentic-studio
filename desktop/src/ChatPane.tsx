@@ -4,6 +4,7 @@ import "@copilotkit/react-core/v2/styles.css";
 import { useMemo, useState } from "react";
 
 import { Resources } from "./Resources";
+import { plotRenderer } from "./toolRenderers";
 
 const AGENT_ID = "agenticStudio";
 const ENGINE = "http://127.0.0.1:8765";
@@ -14,7 +15,10 @@ export function ChatPane({ sessionId, title }: { sessionId: string; title: strin
   const [showRes, setShowRes] = useState(false);
 
   return (
-    <CopilotKitProvider agents__unsafe_dev_only={{ [AGENT_ID]: agent }}>
+    <CopilotKitProvider
+      agents__unsafe_dev_only={{ [AGENT_ID]: agent }}
+      renderToolCalls={[plotRenderer]}
+    >
       <main className="panel center">
         <div className="chat-head">
           <span className="chat-title">{title}</span>

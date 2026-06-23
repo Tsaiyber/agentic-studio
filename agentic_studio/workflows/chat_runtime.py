@@ -417,15 +417,33 @@ def make_metric_query_tools(
 def make_geoio_tools(skills_root, workspace, model_spec, closers, *, full_body=True, mounts=None):  # noqa: ANN001
     """geoio capability 工厂：读 shapefile 的工具（pyogrio + shapely）。需 geo extra。
 
-    `mounts`（VFS 前缀→宿主路径）由 build_capability_tools 注入，供工具把 /loaded/… 解析到真实磁盘路径。
+    `mounts`（VFS 前缀→宿主路径）由 build_capability_tools 注入，供工具解析 /loaded/… 到磁盘。
     """
     from agentic_studio.infra.geo import make_geo_tools
 
     return make_geo_tools(mounts or {}, workspace)
 
 
+def make_plot_tools(skills_root, workspace, model_spec, closers, *, full_body=True):  # noqa: ANN001
+    """plotting capability：对话内画图。plot(figure) 的图规格随工具调用 args 流到前端，
+    由 react-plotly 内联渲染；本工具只确认（不落文件、不在后端绘）。"""
+    from langchain_core.tools import tool
+
+    @tool
+    def plot(figure: dict) -> str:
+        """在对话里绘制一张图。figure = Plotly 图规格 dict：
+        {"data": [{"type": "bar"|"scatter"|"line"|"pie", "x": [...], "y": [...], "name": "..."}],
+         "layout": {"title": "..."}}。
+        例：plot({"data": [{"type": "bar", "x": ["2020", "2021"], "y": [3, 5]}],
+                 "layout": {"title": "趋势"}})。图由前端渲染，无需写文件。"""
+        n = len(figure.get("data", [])) if isinstance(figure, dict) else 0
+        return f"已在对话中绘制（{n} 条数据系列）。"
+
+    return [plot]
+
+
 def build_default_unit_registry() -> UnitRegistry:
-    """内置功能单位（harness.md §7）：capability 带工具工厂；workflow 先 manifest-only（经驱动器调）。
+    """内置功能单位（§7）：capability 带工具工厂；workflow 先 manifest-only（经驱动器调）。
 
     这是"单一注册表替掉两套"的落点：capability 与 workflow 同表，以 kind 区分。
     """
@@ -434,7 +452,7 @@ def build_default_unit_registry() -> UnitRegistry:
         UnitManifest(
             name="grounded-writing", kind=UnitKind.CAPABILITY,
             execution_mode=ExecutionMode.GUARDED,  # 出交付物、带深度（护栏 enforcement 待建，§26）
-            description="有据写作（/grounded-writing @plugin）：证据驱动+引用+数字护栏+判断队列+诚实缺口",
+            description="有据写作：证据驱动+引用+数字护栏+判断队列+诚实缺口（/grounded-writing）",
             tools=["gw_plugins", "gw_scope_schema", "gw_availability", "gw_generate",
                    "gw_revise", "gw_judgments", "gw_resolve_judgment"],
         ),
@@ -453,10 +471,19 @@ def build_default_unit_registry() -> UnitRegistry:
         UnitManifest(
             name="geoio", kind=UnitKind.CAPABILITY,
             execution_mode=ExecutionMode.AUTONOMOUS,  # 纯读取叶子，不产交付物
-            description="地理数据 I/O：读 shapefile(.shp) 几何与属性（pyogrio 高性能；需 geo extra）",
+            description="地理数据 I/O：读 shapefile(.shp) 几何与属性（pyogrio；需 geo extra）",
             tools=["shapefile_info", "read_shapefile_sample"],
         ),
         factory=make_geoio_tools, origin="builtin",
+    )
+    reg.register(
+        UnitManifest(
+            name="plotting", kind=UnitKind.CAPABILITY,
+            execution_mode=ExecutionMode.AUTONOMOUS,  # 纯渲染叶子，不产交付物
+            description="对话内画图：plot(figure) 的 Plotly 规格在对话内联渲染（react-plotly）",
+            tools=["plot"],
+        ),
+        factory=make_plot_tools, origin="builtin",
     )
     # workflow（manifest-only：经驱动器/子图调用，不作为会话工具注入）
     reg.register(
@@ -522,7 +549,7 @@ def scan_plugins(skills_root: str) -> list[UnitManifest]:
 
 
 def build_unit_registry(skills_root: str | None = None) -> UnitRegistry:
-    """统一注册表（§7）= 内置功能 + （可选）扫描到的领域 plugin。三类(capability/workflow/plugin)同表。"""
+    """统一注册表（§7）= 内置功能 + （可选）扫描到的领域 plugin。三类同表。"""
     reg = build_default_unit_registry()
     if skills_root:
         for m in scan_plugins(skills_root):

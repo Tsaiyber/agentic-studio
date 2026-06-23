@@ -130,3 +130,4 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 }
 .cfg-in:focus { outline: none; border-color: var(--accent); }
 .ck { display: flex; align-items: center; gap: 7px; font-size: 13px; padding: 3px 0; cursor: pointer; }
+.inline-plot { min-height: 300px; margin: 6px 0; border: 1px solid var(--line); border-radius: 8px; padding: 4px; background: var(--panel); }

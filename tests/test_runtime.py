@@ -53,7 +53,7 @@ def test_launch_skill_gates_unmounted_capability(tmp_path):
 def test_default_registry_unifies_caps_and_workflows():
     reg = build_default_unit_registry()
     assert {m.name for m in reg.list(UnitKind.CAPABILITY)} == {
-        "grounded-writing", "metric-query", "geoio"}
+        "grounded-writing", "metric-query", "geoio", "plotting"}
     assert {m.name for m in reg.list(UnitKind.WORKFLOW)} == {"grounded-write", "deepresearch"}
 
 

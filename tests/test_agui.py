@@ -13,7 +13,10 @@ class _FakeEngine:
     async def aprompt(self, text: str):
         yield SessionEvent(type="text_delta", text=f"hi:{text}")
         yield SessionEvent(type="tool_start", tool_name="db_series")
-        yield SessionEvent(type="tool_end", tool_name="db_series")
+        yield SessionEvent(
+            type="tool_end", tool_name="db_series",
+            data={"args": {"figure": {"data": [{"type": "bar"}]}}},
+        )
         yield SessionEvent(type="agent_end")
 
 
@@ -47,6 +50,7 @@ def test_agui_streams_agui_events(tmp_path):
     assert "RUN_STARTED" in body
     assert "TEXT_MESSAGE_CHUNK" in body and "hi:做X" in body   # text_delta → chunk
     assert "TOOL_CALL_START" in body and "db_series" in body   # tool_start → 工具调用
+    assert "TOOL_CALL_ARGS" in body and "figure" in body        # tool_end.data.args → 供内联渲染
     assert "TOOL_CALL_END" in body
     assert "RUN_FINISHED" in body                              # agent_end → run finished
 
