@@ -52,7 +52,8 @@ def test_launch_skill_gates_unmounted_capability(tmp_path):
 
 def test_default_registry_unifies_caps_and_workflows():
     reg = build_default_unit_registry()
-    assert {m.name for m in reg.list(UnitKind.CAPABILITY)} == {"grounded-writing", "metric-query"}
+    assert {m.name for m in reg.list(UnitKind.CAPABILITY)} == {
+        "grounded-writing", "metric-query", "geoio"}
     assert {m.name for m in reg.list(UnitKind.WORKFLOW)} == {"grounded-write", "deepresearch"}
 
 
@@ -77,6 +78,6 @@ def test_build_unit_registry_scans_plugins(tmp_path):
     assert [m.name for m in reg.list(UnitKind.PLUGIN)] == ["cropland-x"]   # plugin 入统一注册表
     m = reg.get("cropland-x").manifest
     assert m.description == "耕地 plugin"
-    assert m.resources[0].kind == "db" and m.resources[0].ref == "CROPLAND_DSN"  # datasource dsn_env
+    assert m.resources[0].kind == "db" and m.resources[0].ref == "CROPLAND_DSN"
     # 三类同表(capability + workflow + plugin)
     assert reg.list(UnitKind.CAPABILITY) and reg.list(UnitKind.WORKFLOW)
