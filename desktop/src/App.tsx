@@ -17,7 +17,7 @@ export default function App() {
   return (
     <CopilotKitProvider agents__unsafe_dev_only={{ [AGENT_ID]: agenticStudio }}>
       <div className="studio">
-        <LeftPanel />
+        <LeftPanel sessionId={SESSION_ID} />
 
         <main className="panel center">
           <CopilotChat agentId={AGENT_ID} threadId={SESSION_ID} />

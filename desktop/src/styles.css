@@ -64,6 +64,17 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); }
   border-top: 1px dashed var(--line); padding-top: 10px; line-height: 1.5;
 }
 
+/* 资源挂载表单 */
+.res-add { display: flex; flex-direction: column; gap: 5px; margin-bottom: 8px; }
+.res-row { display: flex; gap: 5px; }
+.res-add input {
+  flex: 1; min-width: 0; background: var(--panel-2, #33363c); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-size: 12px;
+}
+.res-add input:focus { outline: none; border-color: var(--accent); }
+.res-name { max-width: 96px; }
+.unit-name { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+
 /* 右侧面板：workspace 文件树 + 产物预览 */
 .mini {
   background: var(--line); color: var(--fg); border: none; border-radius: 5px;
