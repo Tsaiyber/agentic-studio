@@ -10,6 +10,11 @@ from agentic_studio.eval.experiment import (
     render_comparison,
     weakly_dominates,
 )
+from agentic_studio.eval.human_eval import (
+    HumanEvalRecord,
+    aggregate_human,
+    compare_human,
+)
 from agentic_studio.eval.metrics import (
     BurdenProxy,
     QualityProxy,
@@ -28,4 +33,7 @@ __all__ = [
     "render_comparison",
     "weakly_dominates",
     "falsification_verdict",
+    "HumanEvalRecord",
+    "compare_human",
+    "aggregate_human",
 ]
