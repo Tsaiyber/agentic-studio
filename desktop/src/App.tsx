@@ -1,15 +1,14 @@
 import { HttpAgent } from "@ag-ui/client";
-import { CopilotKit } from "@copilotkit/react-core";
-import { CopilotChat } from "@copilotkit/react-ui";
-import "@copilotkit/react-ui/styles.css";
+import { CopilotChat, CopilotKitProvider } from "@copilotkit/react-core/v2";
+import "@copilotkit/react-core/v2/styles.css";
 
-// 本地单机：引擎 sidecar 暴露 AG-UI 协议端点（SSE）。CopilotKit 直连「自管 agent」，
-// 无需 CopilotKit Node runtime（故不用 runtimeUrl，那是连 CopilotKit 自家 runtime 的）。
+// 本地单机：引擎 sidecar 暴露 AG-UI 协议端点（SSE）。v2 Provider + 自管 HttpAgent 直连 /agui，
+// 不用 runtimeUrl（那是 v1 连 CopilotKit 自家 runtime 的；与自管 agent 不通 → 之前的 runtime error）。
 const agenticStudio = new HttpAgent({ url: "http://127.0.0.1:8765/agui" });
 
 export default function App() {
   return (
-    <CopilotKit agents__unsafe_dev_only={{ default: agenticStudio }}>
+    <CopilotKitProvider agents__unsafe_dev_only={{ default: agenticStudio }}>
       <div className="studio">
         <aside className="panel left">
           <div className="brand">Agentic Studio</div>
@@ -20,7 +19,7 @@ export default function App() {
         </aside>
 
         <main className="panel center">
-          <CopilotChat className="chat" />
+          <CopilotChat />
         </main>
 
         <aside className="panel right">
@@ -28,6 +27,6 @@ export default function App() {
           <p className="dim">面板 phase 2：文件树 + 产物预览（简报 / 图表 / 几何图层）。</p>
         </aside>
       </div>
-    </CopilotKit>
+    </CopilotKitProvider>
   );
 }
