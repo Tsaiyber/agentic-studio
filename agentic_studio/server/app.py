@@ -32,8 +32,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from agentic_studio.core.unit import SessionSpec
 from agentic_studio.infra.session import SessionEvent
-from agentic_studio.session import build_chat_session
+from agentic_studio.infra.sources import prepare_source
+from agentic_studio.session.build import build, reconfigure_session
 
 # 文件树里不向前端暴露的内部产物。
 _HIDDEN_FILES = {".thread.sqlite"}
@@ -55,10 +57,13 @@ def resolve_units(skills_root: str) -> tuple[list[str], list[str]]:
 class _Engine:
     """一个打开的会话引擎 + 串行化锁（同会话一次只跑一回合）。"""
 
-    def __init__(self, engine: Any, model: str, capabilities: list[str]) -> None:
+    def __init__(
+        self, engine: Any, model: str, capabilities: list[str], spec: SessionSpec
+    ) -> None:
         self.engine = engine
         self.model = model
         self.capabilities = capabilities
+        self.spec = spec  # 持有 SessionSpec → 支持资源热加载（reconfigure）
         self.lock = threading.Lock()
 
 
@@ -105,14 +110,30 @@ class SessionManager:
                 stale.engine.close()
             except Exception:  # noqa: BLE001
                 pass
-        engine = build_chat_session(
-            self.workspace_for(sid), mdl, skills_root=self.skills_root,
-            capabilities=caps, corpus_dir=corpus, session_id=sid,
+        spec = SessionSpec(
+            session_id=sid, workspace_root=self.workspace_for(sid),
+            units=list(caps), model=mdl, corpus_dir=corpus,
         )
-        holder = _Engine(engine, mdl, caps)
+        engine = build(spec, skills_root=self.skills_root)
+        holder = _Engine(engine, mdl, caps, spec)
         with self._guard:
             self._open[sid] = holder
             return holder
+
+    def reconfigure(self, sid: str, **delta: Any) -> _Engine:
+        """热加载/卸载：取持有 spec → reconfigure_session（关旧+重建+续线程）→ 替换持有。
+
+        在 session 锁内做（旧引擎须空闲）。**delta 透传 apply_resource_delta。
+        """
+        holder = self.open(sid)
+        with holder.lock:
+            new_spec, new_engine = reconfigure_session(
+                holder.engine, holder.spec, skills_root=self.skills_root, **delta
+            )
+            new_holder = _Engine(new_engine, holder.model, holder.capabilities, new_spec)
+        with self._guard:
+            self._open[sid] = new_holder
+        return new_holder
 
     def get(self, sid: str) -> _Engine | None:
         return self._open.get(sid)
@@ -132,6 +153,12 @@ class SessionManager:
 
 
 _SID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+_DSN_PW = re.compile(r"(://[^:/@]+:)[^@]*(@)")
+
+
+def _mask_dsn(dsn: str) -> str:
+    """postgres://user:pass@host/db → postgres://user:***@host/db（不向 UI 泄露口令）。"""
+    return _DSN_PW.sub(r"\1***\2", dsn)
 
 
 class CreateSession(BaseModel):
@@ -139,6 +166,11 @@ class CreateSession(BaseModel):
     title: str = ""
     model: str | None = None
     capabilities: list[str] | None = None
+
+
+class MountResource(BaseModel):
+    source: str  # 文件夹/文件路径、http(s) URL、git 仓库、或 postgres DSN
+    name: str | None = None
 
 
 class PatchSession(BaseModel):
@@ -248,6 +280,37 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
     def raw(sid: str, path: str) -> FileResponse:
         _root, p = _safe_path(sid, path)
         return FileResponse(str(p))
+
+    @app.get("/sessions/{sid}/resources")
+    def list_resources(sid: str) -> dict:
+        """该会话已挂资源：挂载点 + DB alias（口令脱敏）+ corpus。"""
+        spec = mgr.open(_safe_sid(sid)).spec
+        return {
+            "mounts": [{"prefix": k, "target": v} for k, v in spec.mounts.items()],
+            "db": [{"alias": a, "dsn": _mask_dsn(d)} for a, d in spec.db_specs],
+            "corpus": spec.corpus_dir,
+        }
+
+    @app.post("/sessions/{sid}/resources")
+    def mount_resource_ep(sid: str, body: MountResource) -> dict:
+        """挂载资源（文件夹/文件、URL、git、postgres DSN）→ 热重配、续线程不断。"""
+        s = _safe_sid(sid)
+        delta = prepare_source(body.source, workspace_root=mgr.workspace_for(s), name=body.name)
+        mgr.reconfigure(s, **delta)
+        return list_resources(s)
+
+    @app.delete("/sessions/{sid}/resources")
+    def unmount_resource_ep(sid: str, prefix: str) -> dict:
+        """卸载：/loaded/* 挂载点 → remove_mounts；/db/<alias> 或裸 alias → remove_db。"""
+        s = _safe_sid(sid)
+        if prefix.startswith("/db/"):
+            delta: dict = {"remove_db": [prefix[len("/db/") :]]}
+        elif prefix.startswith("/"):
+            delta = {"remove_mounts": [prefix]}
+        else:
+            delta = {"remove_db": [prefix]}
+        mgr.reconfigure(s, **delta)
+        return list_resources(s)
 
     @app.get("/sessions/{sid}/history")
     def history(sid: str) -> dict:

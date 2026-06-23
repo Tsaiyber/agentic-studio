@@ -63,6 +63,60 @@ def test_skills_lists_units_by_kind(tmp_path):
     assert all({"name", "kind", "description"} <= u.keys() for u in units)
 
 
+def test_mask_dsn_hides_password():
+    from agentic_studio.server.app import _mask_dsn
+    out = _mask_dsn("postgresql://user:secret@host:5432/db")
+    assert "secret" not in out and "***" in out and "user" in out and "host" in out
+
+
+def test_resources_mount_unmount_wiring(tmp_path):
+    """挂载/卸载端点接线：真 prepare_source + 真 _mask_dsn，假 reconfigure（不触发真 build）。"""
+    from fastapi.testclient import TestClient
+    app = _app(tmp_path)
+    mgr = app.state.manager
+
+    class _Spec:
+        def __init__(self):
+            self.mounts = {}
+            self.db_specs = []
+            self.corpus_dir = None
+
+    holder = type("H", (), {"spec": _Spec()})()
+    captured: dict = {}
+
+    def fake_reconfigure(sid, **delta):
+        captured.clear()
+        captured.update(delta)
+        for k, v in (delta.get("add_mounts") or {}).items():
+            holder.spec.mounts[k] = v
+        for alias, dsn in delta.get("add_db") or []:
+            holder.spec.db_specs.append((alias, dsn))
+        for p in delta.get("remove_mounts") or []:
+            holder.spec.mounts.pop(p, None)
+        return holder
+
+    mgr.open = lambda sid, **k: holder       # list_resources 用
+    mgr.reconfigure = fake_reconfigure
+    client = TestClient(app)
+
+    folder = tmp_path / "data"
+    folder.mkdir()
+    r = client.post("/sessions/s1/resources", json={"source": str(folder), "name": "mydata"})
+    assert r.status_code == 200
+    assert captured["add_mounts"] == {"/loaded/mydata": str(folder.resolve())}
+    assert any(m["prefix"] == "/loaded/mydata" for m in r.json()["mounts"])
+
+    r2 = client.post(
+        "/sessions/s1/resources", json={"source": "postgresql://u:secret@h/db", "name": "cdb"})
+    assert captured["add_db"] == [("cdb", "postgresql://u:secret@h/db")]
+    db = r2.json()["db"]
+    assert any(x["alias"] == "cdb" and "***" in x["dsn"] and "secret" not in x["dsn"] for x in db)
+
+    r3 = client.delete("/sessions/s1/resources", params={"prefix": "/loaded/mydata"})
+    assert r3.status_code == 200 and captured["remove_mounts"] == ["/loaded/mydata"]
+    assert not any(m["prefix"] == "/loaded/mydata" for m in r3.json()["mounts"])
+
+
 def test_agui_rejects_bad_thread_id(tmp_path):
     from fastapi.testclient import TestClient
     client = TestClient(_app(tmp_path))
