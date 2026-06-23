@@ -9,7 +9,7 @@ import { plotRenderer } from "./toolRenderers";
 const AGENT_ID = "agenticStudio";
 const ENGINE = "http://127.0.0.1:8765";
 
-export function ChatPane({ sessionId, title }: { sessionId: string; title: string }) {
+export function ChatPane({ sessionId }: { sessionId: string }) {
   // 自管 AG-UI agent，直连 /agui（无 Node runtime）。memo 一次，threadId 随会话切换。
   const agent = useMemo(() => new HttpAgent({ url: `${ENGINE}/agui` }), []);
   const [showRes, setShowRes] = useState(false);
@@ -20,24 +20,23 @@ export function ChatPane({ sessionId, title }: { sessionId: string; title: strin
       renderToolCalls={[plotRenderer]}
     >
       <main className="panel center">
-        <div className="chat-head">
-          <span className="chat-title">{title}</span>
-          <button
-            className={`mini ${showRes ? "on" : ""}`}
-            onClick={() => setShowRes((s) => !s)}
-            title="组织 workspace（挂载资源）"
-          >
-            ＋
-          </button>
+        <div className="chat-body">
+          <CopilotChat agentId={AGENT_ID} threadId={sessionId} />
         </div>
+
+        {/* 组织 workspace：悬浮在输入框左下角的「+」，弹出资源挂载面板 */}
         {showRes && (
           <div className="res-pop">
             <Resources sessionId={sessionId} />
           </div>
         )}
-        <div className="chat-body">
-          <CopilotChat agentId={AGENT_ID} threadId={sessionId} />
-        </div>
+        <button
+          className={`ws-fab ${showRes ? "on" : ""}`}
+          onClick={() => setShowRes((s) => !s)}
+          title="组织 workspace（挂载文件夹/DB/URL/git）"
+        >
+          ＋
+        </button>
       </main>
     </CopilotKitProvider>
   );

@@ -12,6 +12,8 @@ export default function App() {
   const [active, setActive] = useState("");
   const [title, setTitle] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
 
   useEffect(() => {
     applyTheme(getTheme());
@@ -50,23 +52,46 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
+        <button
+          className={`mini ${leftOpen ? "on" : ""}`}
+          onClick={() => setLeftOpen((v) => !v)}
+          title="会话栏"
+        >
+          ☰
+        </button>
         <span className="brand">Agentic Studio</span>
         <span className="cur">{title}</span>
+        <button
+          className={`mini ${rightOpen ? "on" : ""}`}
+          onClick={() => setRightOpen((v) => !v)}
+          title="数据面板"
+        >
+          ▦
+        </button>
         <button className="mini gear" onClick={() => setSettingsOpen(true)} title="设置">
           ⚙️
         </button>
       </header>
 
-      <div className="cols">
-        <SessionList
-          active={active}
-          onSelect={(id, t) => {
-            setActive(id);
-            setTitle(t);
-          }}
-        />
-        <ChatPane key={active} sessionId={active} title={title} />
-        <DataPanel key={active} sessionId={active} />
+      <div
+        className="cols"
+        style={{
+          gridTemplateColumns: [leftOpen ? "220px" : null, "1fr", rightOpen ? "320px" : null]
+            .filter(Boolean)
+            .join(" "),
+        }}
+      >
+        {leftOpen && (
+          <SessionList
+            active={active}
+            onSelect={(id, t) => {
+              setActive(id);
+              setTitle(t);
+            }}
+          />
+        )}
+        <ChatPane key={active} sessionId={active} />
+        {rightOpen && <DataPanel key={active} sessionId={active} />}
       </div>
 
       <SettingsDrawer
