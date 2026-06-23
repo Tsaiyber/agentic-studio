@@ -21,7 +21,7 @@ kind: grounded-write-plugin
 从用户话里抽这些参数（即 outline.yaml 的 scope schema）：
 - `regions`（list）：省/市州，可多个对比，如 `["成都市","绵阳市"]`。缺省=四川省。
 - `years`（[起,止]）：如"2020到2023年"→ `[2020,2023]`。缺省=全部年份。
-- `breakdown`（bool）：要不要"分市州下钻"。缺省=要。
+- `breakdown`（bool）：要不要"分市州深入"。缺省=要。
 - `sections`（list，保留键）：只写哪些章——1 数量变化、2 人均、3 结构流向、
   4 空间格局、5 生态格局、6 原因分析。缺省=全部。
 
