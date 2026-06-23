@@ -125,7 +125,7 @@ desktop/                    Tauri 外壳与前端（开发中）
 
 ## 7. 已知限制与技术债
 
-- **Mirage 的全局 `open` monkeypatch（上游，非本仓库可改）**：patch 在 Mirage 内部，在并发桌面/swarm 下风险最高（同名路径跨 workspace 可能混淆）。架构缓解=会话隔离（每会话独立 Workspace/VFS），单机单用户下未见实际故障；根治需 Mirage 改 workspace-scoped 或换 VFS（大件、上游）。
+- **Mirage 的全局 `open` monkeypatch（上游；residual 已收窄+回归测）**：调查发现 backend 文件 API（read/write/edit/ls）的 workspace 隔离**成立**——两并发 backend 同名路径互不串扰（`test_backend_isolation.py` 钉死）。故 swarm/桌面并发的实际隔离担忧在文件工具路径上不复现。residual 仅 narrow：原始 `builtins.open('/vfs')`（python-execute 直调）的全局 patch 路由在 Mirage 内部、非本仓库可改；缓解=写作会话 `allow_exec=False` 已关掉 execute。
 - **同步引擎驱动（可缓解部分已做，残留需 async-native 大改）**：`StudioBackend` 已用**常驻事件循环**替掉 Mirage 每调用 `asyncio.run`（修了 asyncpg 池跨循环失效，见 `mirage_backend.py` §2 加固）；`DeepAgentsSession.aprompt()` 把"工作线程驱动同步引擎"绕行**收敛到引擎一处**（async 生成器 + 队列桥，有测），消除 server/swarm/fanout 的重复手搓。残留：引擎 `prompt()` 仍同步 `.stream()`、并发上限不变——根治需引擎 async-native（连带 Mirage async 安全），是大件重构。
 - **deepagents 版本 pin（上游阻塞，已缓解）**：pin `>=0.6.7,<0.7`——0.7 移除 `backend.ls_info` 而 Mirage 仍依赖，故升级被**上游阻塞**、非未处理债；缓解 = `SessionEngine` Protocol 隔离边界（换 harness 不动 core/业务）。待 Mirage 适配或加 ls_info 兼容垫后方可解 pin。
 - **每个新能力的安全中介需手工构建**（§3.3）。
