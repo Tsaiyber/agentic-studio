@@ -140,3 +140,19 @@ App  (state: activeSessionId, theme, settingsOpen)
 | 5 | 底图 / 维度 | **天地图 WMTS · 二维** |
 | 6 | 设置内容 | 主题(dark/light) · 模型 · 能力/plugin 开关 · MCP |
 | 7 | GeoLibre 插件化 | **延后**（§9）——用其可视化 + 计算库，时机成熟再做 |
+
+## 12. 实现状态
+
+按 `/goal @docs/ui-plan.md 全部做完，除了地图` 实现：
+
+- ✅ **Phase A**（IA 重排 + dark/light 主题）：TopBar · SessionList(/sessions) · ChatPane(CopilotChat,
+  ChatHeader「+」组织 workspace) · DataPanel · SettingsDrawer · theme.ts。
+- ✅ **Phase B**（设置做实）：能力/plugin 开关、模型切换、MCP 增删——SessionManager 中心化重建
+  （`set_config`/`set_mcp`/`_registry_for`）+ 端点 `GET/PATCH /config`、`GET/POST/DELETE /mcp`。
+- ✅ **Phase C（除地图）**：DataPanel 类型化查看器——markdown(react-markdown)、CSV 表、png 图、
+  .json(Plotly 规格→图)。
+- ✅ **Phase D**（plotly 内联）：后端 `plotting` 能力（`plot(figure)`）+ 引擎累积 tool args + `/agui`
+  发 `TOOL_CALL_ARGS` + 前端 `defineToolCallRenderer` 内联渲染 Plotly。
+- ⏭️ **地图（§5 libregeo/MapLibre/天地图/`/geojson`）**：按目标**跳过**，待 GeoLibre 插件化（§9）一并定。
+
+验证：153 测过、ruff 净、前端 tsc + vite build 过。浏览器侧渲染/交互需 `npm run dev` 实看（本机无浏览器）。
