@@ -259,17 +259,22 @@ def write(
 _LOCAL_CMDS = {
     "/help", "/?", "/caps", "/sessions", "/workspace", "/ws",
     "/history", "/clear", "/exit", "/quit", "/q",
+    "/resources", "/res", "/load", "/unload",
 }
 
 _REPL_HELP = """[bold]斜杠命令[/]
   /help, /?         显示本帮助
   /caps             已挂载能力 + 可见 plugin
+  /resources, /res  当前已挂资源（folders/files/DB）
+  /load <来源>      热加载资源（文件夹/文件/URL/git/postgres DSN）→ 下回合可见
+  /unload <前缀>    热卸载（/loaded/<name> 或 /db/<alias>）
   /sessions         列举持久会话（各 workspace 的 .session.json）
   /workspace, /ws   workspace 路径与顶层产物
   /history          本会话可见对话历史（续跑后可回看）
   /clear            清屏
   /exit, /quit, /q  退出（线程态已落盘，下次同 --session 续跑）
 [dim]直接输入即对话。能力调用形态：/<能力> @<plugin> <自然语言需求>
+消息里 @<路径|URL|DSN> 会**本回合**热加载该资源；agent 也可自己 mount_resource。
 例：/grounded-writing @cropland-spatiotemporal 写一份成都 2020-2023 耕地简报[/]"""
 
 
@@ -361,15 +366,32 @@ def repl(
     load_dotenv()
     _require_model_key(model)
 
-    from agentic_studio.session import build_chat_session
+    from agentic_studio.core.unit import SessionSpec
+    from agentic_studio.infra.sources import drain_pending, extract_sources, make_resource_tools
+    from agentic_studio.session.build import build, reconfigure_session
 
     caps, plugins = _resolve_capabilities(capabilities, skills_dir)
     base = os.environ.get("AS_WORKSPACE_ROOT") or str(Path.cwd() / ".workspaces")
     ws = workspace or str(Path(base) / f"write-{session}")
-    sess = build_chat_session(
-        ws, model, skills_root=skills_dir, capabilities=caps,
-        corpus_dir=corpus or None, session_id=session,
-    )
+    pending: list = []  # agent 的 mount_resource/unmount_resource 排队请求（回合间排空）
+    spec = SessionSpec(session_id=session, workspace_root=ws, units=caps,
+                       model=model, corpus_dir=corpus or None)
+    state = {"spec": spec, "sess": build(spec, skills_root=skills_dir,
+                                         extra_tools=make_resource_tools(pending))}
+
+    def _reconfig(delta: dict) -> list[str]:
+        """应用资源增量：重建会话（同 id 续跑），swap 引用。返回变更前缀（空增量→不动）。"""
+        if not any(delta.values()):
+            return []
+        state["spec"], state["sess"] = reconfigure_session(
+            state["sess"], state["spec"], skills_root=skills_dir,
+            extra_tools=make_resource_tools(pending), **delta,
+        )
+        return (list(delta.get("add_mounts", {}))
+                + [f"/db/{a}" for a, _ in delta.get("add_db", [])]
+                + list(delta.get("remove_mounts", []))
+                + [f"/db/{a}" for a in delta.get("remove_db", [])])
+
     rprint("[bold green]agentic-studio REPL[/]  [dim]Ctrl-C 中断当前回合 · /exit 退出[/]")
     rprint(f"[dim]workspace={ws}  session={session}  model={model}[/]")
     rprint(f"[dim]能力={', '.join(caps) or '(无)'}  plugin={', '.join(plugins) or '(无)'}"
@@ -383,18 +405,52 @@ def repl(
                 break
             if not line:
                 continue
-            if line.split(maxsplit=1)[0].lower() in _LOCAL_CMDS:
-                if _handle_slash(line, sess, ws, base, caps, plugins):
+            cmd = line.split(maxsplit=1)[0].lower()
+            if cmd in ("/resources", "/res"):
+                sp = state["spec"]
+                rprint(f"[bold]已挂资源[/]：mounts={list(sp.mounts) or '(无)'}  "
+                       f"db={[a for a, _ in sp.db_specs] or '(无)'}")
+                continue
+            if cmd in ("/load", "/unload"):
+                arg = line.split(maxsplit=1)[1].strip() if " " in line else ""
+                if not arg:
+                    rprint(f"[yellow]用法：{cmd} <来源/前缀>[/]")
+                    continue
+                req = ({"op": "mount", "source": arg} if cmd == "/load"
+                       else {"op": "unmount", "prefix": arg})
+                try:
+                    ch = _reconfig(drain_pending([req], workspace_root=ws))
+                    verb = "加载" if cmd == "/load" else "卸载"
+                    rprint(f"[green]已{verb}：{', '.join(ch)}[/]" if ch else "[dim]无变化[/]")
+                except Exception as e:  # noqa: BLE001
+                    rprint(f"[red]{cmd} 失败：{type(e).__name__}: {e}[/]")
+                continue
+            if cmd in _LOCAL_CMDS:
+                if _handle_slash(line, state["sess"], ws, base, caps, plugins):
                     break
                 continue
+            # 普通消息：@<来源> 提及 → 送 turn 前热加载（本回合即可见）
+            srcs = extract_sources(line)
+            if srcs:
+                try:
+                    ch = _reconfig(drain_pending(
+                        [{"op": "mount", "source": s} for s in srcs], workspace_root=ws))
+                    if ch:
+                        rprint(f"[dim]@ 热加载：{', '.join(ch)}[/]")
+                except Exception as e:  # noqa: BLE001 —— 热加载失败不阻断对话
+                    rprint(f"[yellow]@ 热加载失败（忽略）：{e}[/]")
             try:
-                _print_events(sess, line)  # '/<能力> @plugin …' 也走这里发给 agent
+                _print_events(state["sess"], line)  # '/<能力> @plugin …' 也走这里发给 agent
             except KeyboardInterrupt:
                 rprint("\n[yellow][已中断本回合][/]")
             except Exception as e:  # noqa: BLE001 —— 单回合出错不该崩掉整个 REPL
                 rprint(f"\n[red][x] {type(e).__name__}: {e}[/]")
+            # 回合后：agent 经 mount_resource 排队的 → 排空应用（下回合可见）
+            after = _reconfig(drain_pending(pending, workspace_root=ws))
+            if after:
+                rprint(f"[dim]agent 挂载（下回合可见）：{', '.join(after)}[/]")
     finally:
-        sess.close()
+        state["sess"].close()
 
 
 @app.command()
