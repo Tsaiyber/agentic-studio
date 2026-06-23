@@ -40,8 +40,9 @@ def test_agui_streams_agui_events(tmp_path):
     app = _app(tmp_path)
     app.state.manager.open = lambda *a, **k: _FakeHolder()   # 不建真引擎
     client = TestClient(app)
-    r = client.post("/agui", json=_body("s1", "做X"))
+    r = client.post("/agui", json=_body("s1", "做X"), headers={"Accept": "text/event-stream"})
     assert r.status_code == 200
+    assert "text/event-stream" in r.headers.get("content-type", "")   # 头与体一致（曾误标 proto）
     body = r.text
     assert "RUN_STARTED" in body
     assert "TEXT_MESSAGE_CHUNK" in body and "hi:做X" in body   # text_delta → chunk

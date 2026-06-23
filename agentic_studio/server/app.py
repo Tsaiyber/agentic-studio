@@ -23,6 +23,7 @@ from fastapi import (
     FastAPI,
     File,
     HTTPException,
+    Request,
     UploadFile,
     WebSocket,
     WebSocketDisconnect,
@@ -305,7 +306,7 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
             rt.close()
 
     @app.post("/agui")
-    async def agui(body: dict) -> Any:
+    async def agui(body: dict, request: Request) -> Any:
         """AG-UI 协议端点（SSE）：CopilotKit/AG-UI 前端经 `HttpAgent({url})` 连此。
 
         收 `RunAgentInput`（thread_id=会话 id、messages=对话），取最后一条 user 消息驱动引擎
@@ -321,7 +322,7 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
             ToolCallEndEvent,
             ToolCallStartEvent,
         )
-        from ag_ui.encoder import AGUI_MEDIA_TYPE, EventEncoder
+        from ag_ui.encoder import EventEncoder
         from fastapi.responses import StreamingResponse
 
         inp = RunAgentInput.model_validate(body)
@@ -329,7 +330,7 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
         text = next((m.content for m in reversed(inp.messages or [])
                      if getattr(m, "role", "") == "user" and getattr(m, "content", None)), "")
         fp = inp.forwarded_props or {}
-        enc = EventEncoder()
+        enc = EventEncoder(accept=request.headers.get("accept"))  # SSE 或 proto，随客户端
 
         async def gen():
             yield enc.encode(RunStartedEvent(thread_id=inp.thread_id, run_id=inp.run_id))
@@ -359,7 +360,7 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
             except Exception as e:  # noqa: BLE001 —— 转 RUN_ERROR，不崩流
                 yield enc.encode(RunErrorEvent(message=f"{type(e).__name__}: {e}"))
 
-        return StreamingResponse(gen(), media_type=AGUI_MEDIA_TYPE)
+        return StreamingResponse(gen(), media_type=enc.get_content_type())
 
     @app.websocket("/swarm/stream")
     async def swarm_stream(ws: WebSocket) -> None:
