@@ -5,6 +5,13 @@ import pytest
 from agentic_studio.infra.sources import classify_source, prepare_source
 
 
+def test_extract_sources_picks_source_like_only():
+    from agentic_studio.infra.sources import extract_sources
+    msg = "看 @/data/refs 和 @cropland，还有 @https://e.com/p 与 @git@h:a/b.git。"
+    assert extract_sources(msg) == ["/data/refs", "https://e.com/p", "git@h:a/b.git"]
+    assert extract_sources("纯文本，@plugin 裸词不算") == []   # 裸词 = plugin，不取
+
+
 def test_classify():
     assert classify_source("postgres://u:p@h/db") == "db"
     assert classify_source("https://github.com/a/b.git") == "git"

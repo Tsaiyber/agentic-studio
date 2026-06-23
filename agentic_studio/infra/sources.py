@@ -21,6 +21,26 @@ from pathlib import Path
 _NAME = re.compile(r"[^0-9A-Za-z_.一-鿿-]+")
 
 
+_AT = re.compile(r"@(\S+)")
+
+
+def extract_sources(message: str) -> list[str]:
+    """从消息抽出 `@<来源>` 形式的资源引用——仅取像路径/URL/DSN/git 的；裸词 `@name`（plugin）不取。
+
+    用于 `@` 入口：送 turn 前据此 reconfigure（该资源本回合即可见）。
+    """
+    out: list[str] = []
+    for tok in _AT.findall(message or ""):
+        t = tok.rstrip(".,;:!?。，；：！？）)】」、")  # 去尾随标点（含中文）
+        looks_source = (
+            "/" in t or "\\" in t or t.endswith(".git")
+            or t.startswith(("http://", "https://", "postgres://", "postgresql://", "git@"))
+        )
+        if looks_source and t not in out:
+            out.append(t)
+    return out
+
+
 def classify_source(source: str) -> str:
     """来源串 → 类型：'db' | 'git' | 'url' | 'path'。"""
     s = source.strip()
