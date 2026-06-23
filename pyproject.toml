@@ -33,6 +33,7 @@ pg = [
 doc = ["docling"]
 viz = ["matplotlib>=3.8", "seaborn>=0.13"]  # 简报图表（PNG 确定性渲染、不经 LLM；seaborn 主题/配色）
 desktop = ["fastapi>=0.115", "uvicorn[standard]>=0.30", "websockets>=13", "python-multipart>=0.0.9"]  # 引擎 API（Tauri 壳 ↔ Python 引擎；REST+WS+文件上传）
+ui = ["ag-ui-protocol>=0.1"]  # AG-UI 协议端点（/agui SSE）；前端走 CopilotKit/AG-UI（标准 agent↔UI 协议）
 embed = ["sentence-transformers>=3.0", "torch", "numpy>=1.26"]  # bge-m3 跨语言语义检索（§9）；torch 直列以便走 cu128 源
 geo = ["pyogrio>=0.10", "shapely>=2.0"]  # 读 shapefile(.shp)：pyogrio(GDAL C 核高性能读) + shapely(WKB→几何)
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]

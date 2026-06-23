@@ -304,6 +304,63 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
         finally:
             rt.close()
 
+    @app.post("/agui")
+    async def agui(body: dict) -> Any:
+        """AG-UI 协议端点（SSE）：CopilotKit/AG-UI 前端经 `HttpAgent({url})` 连此。
+
+        收 `RunAgentInput`（thread_id=会话 id、messages=对话），取最后一条 user 消息驱动引擎
+        （`aprompt()` 异步桥），把 SessionEvent 映成 AG-UI 事件编码成 SSE 流回。新增并行端点、不动
+        现有 `/sessions/{sid}/chat` WS。状态/资源面板(STATE_SNAPSHOT)与 HITL 为 phase 2。
+        """
+        from ag_ui.core import (
+            RunAgentInput,
+            RunErrorEvent,
+            RunFinishedEvent,
+            RunStartedEvent,
+            TextMessageChunkEvent,
+            ToolCallEndEvent,
+            ToolCallStartEvent,
+        )
+        from ag_ui.encoder import AGUI_MEDIA_TYPE, EventEncoder
+        from fastapi.responses import StreamingResponse
+
+        inp = RunAgentInput.model_validate(body)
+        sid = _safe_sid(inp.thread_id)
+        text = next((m.content for m in reversed(inp.messages or [])
+                     if getattr(m, "role", "") == "user" and getattr(m, "content", None)), "")
+        fp = inp.forwarded_props or {}
+        enc = EventEncoder()
+
+        async def gen():
+            yield enc.encode(RunStartedEvent(thread_id=inp.thread_id, run_id=inp.run_id))
+            try:
+                holder = await asyncio.to_thread(
+                    mgr.open, sid, model=fp.get("model"),
+                    capabilities=fp.get("capabilities"), corpus=fp.get("corpus"),
+                )
+                mid = f"{inp.run_id}-m"
+                tc = {"id": None, "n": 0}
+                async for ev in holder.engine.aprompt(text):
+                    if ev.type == "text_delta":
+                        yield enc.encode(TextMessageChunkEvent(
+                            message_id=mid, role="assistant", delta=ev.text))
+                    elif ev.type == "tool_start":
+                        tc["n"] += 1
+                        tc["id"] = f"{inp.run_id}-tc{tc['n']}"
+                        yield enc.encode(ToolCallStartEvent(
+                            tool_call_id=tc["id"], tool_call_name=ev.tool_name or "tool"))
+                    elif ev.type == "tool_end":
+                        yield enc.encode(ToolCallEndEvent(
+                            tool_call_id=tc["id"] or f"{inp.run_id}-tc0"))
+                    elif ev.type == "error":
+                        yield enc.encode(RunErrorEvent(message=ev.text or "error"))
+                        return
+                yield enc.encode(RunFinishedEvent(thread_id=inp.thread_id, run_id=inp.run_id))
+            except Exception as e:  # noqa: BLE001 —— 转 RUN_ERROR，不崩流
+                yield enc.encode(RunErrorEvent(message=f"{type(e).__name__}: {e}"))
+
+        return StreamingResponse(gen(), media_type=AGUI_MEDIA_TYPE)
+
     @app.websocket("/swarm/stream")
     async def swarm_stream(ws: WebSocket) -> None:
         """流式版 swarm（C2 WS）：首帧收 RunSwarm，coordinator 经引擎 `aprompt()` **实时**回事件，
