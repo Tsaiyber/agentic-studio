@@ -31,12 +31,38 @@ $env:DEEPSEEK_API_KEY="..."; packaging\dist\agentic-studio-engine.exe   # 随后
 
 > 现状：可行性已验证（见 memory `desktop-app-architecture`）。完整集成是独立工作项（涉及改动已提交的向量缓存、需重算语料），未并入本批。
 
-## 3. 将 sidecar 接入 Tauri
+## 3. 将 sidecar 接入 Tauri（已接线）
 
-两种方式：
+引擎 exe 已作为 **Tauri externalBin** 捆入 bundle：
 
-- **开发**：将 `AGENTIC_SERVE_CMD` 指向本机的 `python -m agentic_studio.cli serve` 或上述可执行程序。
-- **分发**：将 `agentic-studio-engine.exe` 作为 Tauri externalBin（sidecar，见 https://v2.tauri.app/develop/sidecar/）打入 bundle，由 Rust 外壳 spawn（将 `src-tauri/src/lib.rs` 的 spawn 命令替换为 sidecar 名）。
+- `tauri.conf.json`：`bundle.externalBin = ["binaries/agentic-studio-engine"]`。构建前把
+  `packaging/dist/agentic-studio-engine.exe` 拷成带目标三元组的名字：
+  `desktop/src-tauri/binaries/agentic-studio-engine-x86_64-pc-windows-msvc.exe`
+  （三元组取 `rustc -vV` 的 host；该目录已 gitignore）。
+- `src-tauri/src/lib.rs` 的 `spawn_sidecar` 三级优先：
+  1) env `AGENTIC_SERVE_CMD`（开发，指向 `agentic-studio serve` 或本机 exe）；
+  2) **主程序旁的捆绑 exe**（externalBin 在打包/release 里把它放到主程序同目录）→ 独立分发；
+  3) 回退 `agentic-studio serve --port 8765`（目标机装了 Python 包时）。
+
+## 3.1 构建桌面应用（已验证）
+
+```powershell
+# 1) 先打引擎 exe（§1）并拷入 binaries/（带三元组名）
+cp packaging\dist\agentic-studio-engine.exe `
+   desktop\src-tauri\binaries\agentic-studio-engine-x86_64-pc-windows-msvc.exe
+# 2) 构建。注意：仓库路径含 & → WiX(.msi) 的 candle.exe 会失败，只打 NSIS：
+cd desktop
+node node_modules/@tauri-apps/cli/tauri.js build --bundles nsis
+```
+
+产物（已实测 exit 0）：
+- **便携版**：`src-tauri/target/release/desktop.exe`（壳）+ 同目录 `agentic-studio-engine.exe`（引擎）
+  —— 整个 `release/` 目录拷走即可跑，双击 `desktop.exe`。
+- **安装包**：`src-tauri/target/release/bundle/nsis/Agentic Studio_0.1.0_x64-setup.exe`（约 115MB，
+  含 UI 壳 + 引擎 sidecar；目标机无需 Python）。
+
+> `.msi`（WiX）在本仓库路径（含 `&`）下 `candle.exe` 失败——用 `--bundles nsis` 绕开（NSIS 不走 WiX）。
+> 运行需 LLM key：引擎读 `.env`/环境变量（同 `serve`）。
 
 ## 4. 路径约束
 
