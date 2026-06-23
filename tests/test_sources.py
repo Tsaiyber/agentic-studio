@@ -57,3 +57,40 @@ def test_prepare_git_clones_to_workspace(tmp_path):
                        name="b", clone=_fake_clone)
     assert d == {"add_mounts": {"/loaded/b": str(tmp_path / "loaded" / "b")}}
     assert cloned["url"] == "https://github.com/a/b.git"
+
+
+def test_resource_tools_queue_requests():
+    pytest.importorskip("langchain_core")
+    from agentic_studio.infra.sources import make_resource_tools
+
+    pending: list = []
+    tools = {t.name: t for t in make_resource_tools(pending)}
+    assert set(tools) == {"mount_resource", "unmount_resource"}
+    tools["mount_resource"].invoke({"source": "/some/dir", "name": "d"})
+    tools["unmount_resource"].invoke({"prefix": "/db/crop"})
+    assert pending == [
+        {"op": "mount", "source": "/some/dir", "name": "d"},
+        {"op": "unmount", "prefix": "/db/crop"},
+    ]
+
+
+def test_drain_pending_merges_and_clears(tmp_path):
+    from agentic_studio.infra.sources import drain_pending
+
+    folder = tmp_path / "dir"
+    folder.mkdir()
+    pending = [
+        {"op": "mount", "source": str(folder), "name": "d"},
+        {"op": "unmount", "prefix": "/loaded/old"},
+        {"op": "unmount", "prefix": "/db/crop"},
+    ]
+    delta = drain_pending(pending, workspace_root=str(tmp_path))
+    assert delta["add_mounts"] == {"/loaded/d": str(folder.resolve())}
+    assert delta["remove_mounts"] == ["/loaded/old"]
+    assert delta["remove_db"] == ["crop"]        # /db/<alias> → remove_db
+    assert pending == []                          # 已清空
+
+
+def test_drain_pending_empty():
+    from agentic_studio.infra.sources import drain_pending
+    assert drain_pending([], workspace_root="/ws") == {}

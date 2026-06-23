@@ -83,3 +83,62 @@ def prepare_source(
     else:  # git
         (clone or _default_clone)(source, str(dest))
     return {"add_mounts": {prefix: str(dest)}}
+
+
+# ── agent mount 入口：工具排队 + 回合间排空（引擎须在回合之间重建，不能回合中途热重配）──
+
+
+def make_resource_tools(pending: list) -> list:
+    """`mount_resource` / `unmount_resource` 工具：把请求排进 `pending`（list），由 harness 在
+    **回合之间**排空应用（`drain_pending` → `reconfigure_session`）。返回 langchain 工具列表。"""
+    from langchain_core.tools import tool
+
+    @tool
+    def mount_resource(source: str, name: str = "") -> str:
+        """挂载一个资源到工作区：本地文件夹/文件路径、http(s) URL、git 仓库、或 postgres DSN。
+        **本回合结束后生效**，下一回合即可在 /loaded/<name>（或 /db/<alias>）访问。"""
+        pending.append({"op": "mount", "source": source, "name": name or None})
+        return f"已排队挂载 {source}（本回合结束后生效、下回合可见）"
+
+    @tool
+    def unmount_resource(prefix: str) -> str:
+        """卸载先前挂载的资源；prefix 如 /loaded/<name> 或 /db/<alias>。本回合结束后生效。"""
+        pending.append({"op": "unmount", "prefix": prefix})
+        return f"已排队卸载 {prefix}（本回合结束后生效）"
+
+    return [mount_resource, unmount_resource]
+
+
+def drain_pending(
+    pending: list,
+    *,
+    workspace_root: str,
+    fetch: Callable[[str], bytes] | None = None,
+    clone: Callable[[str, str], None] | None = None,
+) -> dict:
+    """把排队的资源请求合并成一个 `apply_resource_delta` 增量 kwargs，并清空 pending（空 → {}）。
+
+    调用方：`delta = drain_pending(...)`；非空则 `reconfigure_session(spec, **delta)`。
+    不在此 import session（避免 infra→session 反依赖）；apply 由调用方做。
+    """
+    if not pending:
+        return {}
+    add_mounts: dict[str, str] = {}
+    remove_mounts: list[str] = []
+    add_db: list[tuple[str, str]] = []
+    remove_db: list[str] = []
+    for req in pending:
+        if req.get("op") == "mount":
+            d = prepare_source(req["source"], workspace_root=workspace_root,
+                               name=req.get("name"), fetch=fetch, clone=clone)
+            add_mounts.update(d.get("add_mounts", {}))
+            add_db += d.get("add_db", [])
+        else:  # unmount
+            pfx = req["prefix"]
+            if pfx.startswith("/db/"):
+                remove_db.append(pfx[len("/db/"):])
+            else:
+                remove_mounts.append(pfx)
+    pending.clear()
+    return {"add_mounts": add_mounts, "remove_mounts": remove_mounts,
+            "add_db": add_db, "remove_db": remove_db}
