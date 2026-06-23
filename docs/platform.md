@@ -159,7 +159,7 @@ plugin 与 workflow 的关系是双向的：plugin 可定义或派生 workflow�
 
 三档对外为同一种功能单位（同一 manifest、挂载、路由），仅装配时走不同的引擎路径（§10）。
 
-> target：guarded / scripted 的真实 enforcement（强制工序集，以及平台拒绝“声明强约束却走全自主路径”）尚待构建。当前 `grounded-writing` 标注为 `GUARDED`，但护栏 enforcement 为占位（见 roadmap C1）。
+> 状态：执行档在 `build()` 已**真差异化**——scripted 派发到该 workflow 的引擎工厂（私有子图；无 factory 即拒绝，平台拒绝"声明强约束却走全自主路径"）；guarded 禁运行期注入工具/裸 spawn + allow_exec=False。仍待：guarded「强制工序集」的具体语义（无消费者前不预建，纪律 8）。
 
 ### 8.2 四道权限围栏
 

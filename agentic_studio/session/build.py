@@ -75,6 +75,34 @@ def _validate_resources(
         raise ValueError("资源不可满足（platform §10 装配校验）：\n" + "\n".join(problems))
 
 
+def _build_scripted(spec: SessionSpec, registry: UnitRegistry) -> SessionEngine:
+    """scripted 档装配（C1）：派发到声明 scripted 的 workflow 的引擎工厂（私有子图）。
+
+    平台只做派发与校验；私有子图实现由该 workflow 的 `factory(spec) -> SessionEngine` 提供
+    （与 capability 工厂签名不同——capability 产工具，scripted workflow 产引擎）。声明 scripted
+    却无 factory → 拒绝（不许"声明强约束却走全自主路径"，platform §8.1）。
+    """
+    scripted = [
+        u for u in spec.units
+        if registry.get(u).manifest.execution_mode is ExecutionMode.SCRIPTED
+    ]
+    if len(scripted) != 1:
+        raise ValueError(
+            f"scripted 会话须恰有一个顶层 scripted workflow；units={spec.units} 命中 {scripted}"
+            "（嵌套 scripted 暂不支持，请直接声明该 workflow）。"
+        )
+    entry = registry.get(scripted[0])
+    if entry.factory is None:
+        raise ValueError(
+            f"workflow '{scripted[0]}' 声明 scripted 但未提供引擎工厂（私有子图）——"
+            "平台拒绝'声明强约束却走全自主路径'的装配（platform §8.1）。"
+        )
+    from agentic_studio.infra.session_registry import write_session_meta
+
+    write_session_meta(spec.workspace_root, spec.session_id, plugin=",".join(spec.units))
+    return entry.factory(spec)
+
+
 def _construct(
     *,
     session_id: str,
@@ -169,8 +197,8 @@ def build(
     """SessionSpec → SessionEngine：统一的声明式装配主路径（platform §10）。
 
     - 解析 spec.units（composes 递归）→ capability 工具；按最严执行档分派引擎。
-    - 执行档：autonomous / guarded 走 deepagents 默认循环；**scripted 暂无消费者 →
-      NotImplementedError**（不预建私有子图引擎，roadmap C1）。
+    - 执行档：autonomous / guarded 走 deepagents 默认循环；**scripted 派发到该 workflow 的引擎
+      工厂（私有子图，`factory(spec)->SessionEngine`）；声明 scripted 却无 factory → 拒绝**（C1）。
     - 权限围栏（platform §8.2）：闸1 挂载集=仅注入已解析单位的工具，且 **guarded 档额外禁运行期
       注入工具（extra_tools / 裸 spawn）**；闸3 sandbox=allow_exec 默认 deny。
     - 资源校验（F1）：声明的 db 资源须可满足（dsn_env 在 env/db_specs），否则装配期报错。
@@ -184,9 +212,7 @@ def build(
         reg = DEFAULT_UNIT_REGISTRY
     caps, mode = resolve_units(spec.units, reg)
     if mode is ExecutionMode.SCRIPTED:
-        raise NotImplementedError(
-            f"units={spec.units} 含 scripted 档：graph_factory 私有子图尚无消费者（roadmap C1）。"
-        )
+        return _build_scripted(spec, reg)  # C1：派发到私有子图引擎工厂
     # 闸（platform §8.1）：guarded 禁运行期注入工具（含裸 spawn）——只用声明的能力工具。
     if mode is ExecutionMode.GUARDED and extra_tools:
         raise ValueError(

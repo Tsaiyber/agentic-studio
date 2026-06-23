@@ -102,7 +102,8 @@ def test_resolve_units_autonomous_default_and_dedup():
     assert caps == ["a"] and mode is ExecutionMode.AUTONOMOUS
 
 
-def test_build_rejects_scripted():
+def test_build_scripted_requires_factory():
+    # C1：声明 scripted 却无引擎工厂 → 拒绝（不许"声明强约束却走全自主"）
     from agentic_studio.core.unit import SessionSpec
     from agentic_studio.session.build import build
     reg = UnitRegistry()
@@ -111,8 +112,41 @@ def test_build_rejects_scripted():
         origin="builtin",
     )
     spec = SessionSpec(session_id="t", workspace_root="/tmp/x", units=["sx"])
-    with pytest.raises(NotImplementedError, match="scripted"):
+    with pytest.raises(ValueError, match="factory|引擎工厂"):
         build(spec, skills_root="/skills", registry=reg)
+
+
+def test_build_scripted_dispatches_to_factory(tmp_path):
+    # C1：scripted workflow 的 factory(spec)->SessionEngine 被派发调用，返回其引擎
+    from agentic_studio.core.unit import SessionSpec
+    from agentic_studio.session.build import build
+
+    class _StubEngine:
+        def __init__(self, sid):
+            self.session_id = sid
+
+        def prompt(self, message):
+            yield
+        def history(self):
+            return []
+        def close(self):
+            pass
+
+    seen = {}
+
+    def _factory(spec):
+        seen["sid"] = spec.session_id
+        return _StubEngine(spec.session_id)
+
+    reg = UnitRegistry()
+    reg.register(
+        UnitManifest(name="sx", kind=UnitKind.WORKFLOW, execution_mode=ExecutionMode.SCRIPTED),
+        _factory, origin="builtin",
+    )
+    spec = SessionSpec(session_id="sc1", workspace_root=str(tmp_path), units=["sx"])
+    engine = build(spec, skills_root=str(tmp_path), registry=reg)
+    assert isinstance(engine, _StubEngine) and engine.session_id == "sc1"
+    assert seen["sid"] == "sc1"             # 工厂确被以 spec 调用
 
 
 def test_build_guarded_rejects_extra_tools():

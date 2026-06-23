@@ -56,7 +56,7 @@
 - **C1 execution_mode 真实 enforcement**
   动机：当前 guarded / scripted 为占位（platform.md §8.1）。
   落点：定义 guarded 的强制工序集；接通 scripted 的 `graph_factory`；平台拒绝“声明强约束却走全自主路径”的装配。
-  依赖：guarded 工序集的定义。状态：**部分已建**——`build()` 使 execution_mode 真差异化：scripted→`NotImplementedError`；guarded 禁运行期注入工具（裸 spawn）+ allow_exec=False。仍待：scripted 的 `graph_factory` 与 guarded「强制工序集」（无消费者前不预建，纪律 8）。
+  依赖：guarded 工序集的定义。状态：**已建**——`build()` 三档真差异：scripted→**派发到该 workflow 的引擎工厂**（私有子图，`factory(spec)->SessionEngine`；声明 scripted 却无 factory→拒绝，即"平台拒绝声明强约束却走全自主"）；guarded→禁运行期注入工具（裸 spawn）+ allow_exec=False；autonomous→放行。2 单测（无 factory 拒绝 / 有 factory 派发）。仍待：guarded「强制工序集」的具体语义（无消费者前不预建，纪律 8）。
 
 - **C2 swarm 接入 server**
   动机：使桌面应用可启动 swarm（CLI 已打通）。
