@@ -104,7 +104,7 @@
 - **F1 build(SessionSpec) 全装配**
   动机：完整的声明式装配与续跑（platform.md §10）。
   落点：组合递归并入、资源懒建、续跑全接线。
-  依赖：无。状态：**主路径已建**（`session/build.py::build(spec)`：`resolve_units` 展开 composes、按最严执行档分派、scripted→NotImplementedError、闸1/闸3 应用；`build_chat_session` 收敛为薄封装；db/corpus 资源校验（dsn_env 在 env/db_specs；corpus 路径须存在；装配期报错）+ guarded 禁运行期工具；单测 + no-LLM 构造 smoke，117 测全过）。仍待：跨 plugin 组合（A3，依赖 A2）、续跑全接线（引擎 SqliteSaver + swarm snapshot/restore 已工作；残留=server resume 端点 + build 续跑测）。
+  依赖：无。状态：**主路径已建**（`session/build.py::build(spec)`：`resolve_units` 展开 composes、按最严执行档分派、scripted→NotImplementedError、闸1/闸3 应用；`build_chat_session` 收敛为薄封装；db/corpus 资源校验（dsn_env 在 env/db_specs；corpus 路径须存在；装配期报错）+ guarded 禁运行期工具；**续跑已接线**（build() 路径 SqliteSaver 持久线程态 + swarm snapshot/restore + server `/history` 重开即续；`test_resume_wiring` 锁住持久化通道）；单测 + no-LLM 构造 smoke，118 测全过）。仍待：跨 plugin 组合（A3，依赖 A2）。
 
 - **F2 分层记忆统一接口**
   动机：短期 / 工作 / 长期三层记忆当前各自为政（platform.md §9）。
