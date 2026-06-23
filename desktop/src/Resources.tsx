@@ -2,26 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 
 const ENGINE = "http://127.0.0.1:8765";
 
-interface Unit {
-  name: string;
-  kind: string;
-  description: string;
-}
-
 interface ResState {
   mounts: { prefix: string; target: string }[];
   db: { alias: string; dsn: string }[];
   corpus: string | null;
 }
 
-const KINDS: { kind: string; title: string }[] = [
-  { kind: "capability", title: "能力" },
-  { kind: "workflow", title: "工作流" },
-  { kind: "plugin", title: "领域 plugin" },
-];
-
 // 组织 workspace：挂载/卸载资源（文件夹/文件、URL、git、postgres DSN），热加载、对话不断。
-function Resources({ sessionId }: { sessionId: string }) {
+export function Resources({ sessionId }: { sessionId: string }) {
   const [res, setRes] = useState<ResState | null>(null);
   const [src, setSrc] = useState("");
   const [name, setName] = useState("");
@@ -71,13 +59,8 @@ function Resources({ sessionId }: { sessionId: string }) {
 
   const empty = res && !res.mounts.length && !res.db.length;
   return (
-    <div className="sec">
-      <div className="sec-h">
-        资源 · workspace
-        <button className="mini" onClick={refresh} title="刷新">
-          ⟳
-        </button>
-      </div>
+    <div className="res">
+      <div className="sec-h" style={{ marginTop: 0 }}>组织 workspace · 资源</div>
       <div className="res-add">
         <input
           placeholder="文件夹/文件 · URL · git · postgres DSN"
@@ -122,52 +105,5 @@ function Resources({ sessionId }: { sessionId: string }) {
       ))}
       {empty && <div className="dim">（未挂资源——挂个文件夹/DB 试试）</div>}
     </div>
-  );
-}
-
-export function LeftPanel({ sessionId }: { sessionId: string }) {
-  const [version, setVersion] = useState<string | null>(null);
-  const [err, setErr] = useState(false);
-  const [units, setUnits] = useState<Unit[]>([]);
-
-  useEffect(() => {
-    fetch(`${ENGINE}/health`)
-      .then((r) => r.json())
-      .then((d) => setVersion(d.version))
-      .catch(() => setErr(true));
-    fetch(`${ENGINE}/skills`)
-      .then((r) => r.json())
-      .then((d) => setUnits(d.units ?? []))
-      .catch(() => setErr(true));
-  }, []);
-
-  return (
-    <aside className="panel left">
-      <div className="brand">Agentic Studio</div>
-      <div className={`status ${err ? "err" : version ? "ok" : ""}`}>
-        引擎：{err ? "未连接" : version ? `已连接 v${version}` : "检测中…"}
-      </div>
-
-      <Resources sessionId={sessionId} />
-
-      {KINDS.map(({ kind, title }) => {
-        const items = units.filter((u) => u.kind === kind);
-        if (!items.length) return null;
-        return (
-          <div className="sec" key={kind}>
-            <div className="sec-h">
-              {title}
-              <span className="count">{items.length}</span>
-            </div>
-            {items.map((u) => (
-              <div className="unit" key={u.name} title={u.description}>
-                <div className="unit-name">{u.name}</div>
-                <div className="unit-desc">{u.description}</div>
-              </div>
-            ))}
-          </div>
-        );
-      })}
-    </aside>
   );
 }

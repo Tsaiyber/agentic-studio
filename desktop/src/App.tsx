@@ -1,30 +1,75 @@
-import { HttpAgent } from "@ag-ui/client";
-import { CopilotChat, CopilotKitProvider } from "@copilotkit/react-core/v2";
-import "@copilotkit/react-core/v2/styles.css";
+import { useEffect, useState } from "react";
 
-import { LeftPanel } from "./LeftPanel";
-import { RightPanel } from "./RightPanel";
+import { ChatPane } from "./ChatPane";
+import { DataPanel } from "./DataPanel";
+import { SessionList } from "./SessionList";
+import { SettingsDrawer } from "./SettingsDrawer";
+import { applyTheme, getTheme } from "./theme";
 
-// 本地单机：引擎 sidecar 暴露 AG-UI 协议端点（SSE）。v2 Provider + 自管 HttpAgent 直连 /agui，
-// 不用 runtimeUrl（那是 v1 连 CopilotKit 自家 runtime 的；与自管 agent 不通 → 之前的 runtime error）。
-// agentId 显式绑定到注册键，避免"默认 agent 选不中"导致无输出。
-const AGENT_ID = "agenticStudio";
-// 固定 session id：聊天(threadId) 与右面板(workspace 文件) 共用同一会话 → 文件树即该会话产物。
-const SESSION_ID = "studio";
-const agenticStudio = new HttpAgent({ url: "http://127.0.0.1:8765/agui" });
+const ENGINE = "http://127.0.0.1:8765";
 
 export default function App() {
+  const [active, setActive] = useState("");
+  const [title, setTitle] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    applyTheme(getTheme());
+  }, []);
+
+  // bootstrap：选第一个会话；没有就建一个主会话。
+  useEffect(() => {
+    fetch(`${ENGINE}/sessions`)
+      .then((r) => r.json())
+      .then((d) => {
+        const list = d.sessions ?? [];
+        if (list.length) {
+          setActive(list[0].session_id);
+          setTitle(list[0].title || list[0].session_id);
+        } else {
+          fetch(`${ENGINE}/sessions`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ session_id: "main", title: "主会话" }),
+          }).finally(() => {
+            setActive("main");
+            setTitle("主会话");
+          });
+        }
+      })
+      .catch(() => {
+        setActive("main");
+        setTitle("主会话");
+      });
+  }, []);
+
+  if (!active) {
+    return <div className="boot">连接引擎中…（确认 `uv run agentic-studio serve` 在跑）</div>;
+  }
+
   return (
-    <CopilotKitProvider agents__unsafe_dev_only={{ [AGENT_ID]: agenticStudio }}>
-      <div className="studio">
-        <LeftPanel sessionId={SESSION_ID} />
+    <div className="app">
+      <header className="topbar">
+        <span className="brand">Agentic Studio</span>
+        <span className="cur">{title}</span>
+        <button className="mini gear" onClick={() => setSettingsOpen(true)} title="设置">
+          ⚙️
+        </button>
+      </header>
 
-        <main className="panel center">
-          <CopilotChat agentId={AGENT_ID} threadId={SESSION_ID} />
-        </main>
-
-        <RightPanel sessionId={SESSION_ID} />
+      <div className="cols">
+        <SessionList
+          active={active}
+          onSelect={(id, t) => {
+            setActive(id);
+            setTitle(t);
+          }}
+        />
+        <ChatPane key={active} sessionId={active} title={title} />
+        <DataPanel key={active} sessionId={active} />
       </div>
-    </CopilotKitProvider>
+
+      <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+    </div>
   );
 }

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 const ENGINE = "http://127.0.0.1:8765";
 
@@ -13,15 +15,43 @@ type FilesResp =
   | { type: "binary"; suffix: string; size: number }
   | { type: "missing" };
 
+type Kind = "md" | "csv" | "image" | "text";
 interface Preview {
   name: string;
-  kind: "text" | "image";
+  kind: Kind;
   body: string;
 }
 
-const isImage = (n: string) => /\.(png|jpe?g|gif|webp)$/i.test(n);
+const kindOf = (name: string): Kind => {
+  const n = name.toLowerCase();
+  if (n.endsWith(".md") || n.endsWith(".markdown")) return "md";
+  if (n.endsWith(".csv")) return "csv";
+  if (/\.(png|jpe?g|gif|webp)$/.test(n)) return "image";
+  return "text";
+};
 
-export function RightPanel({ sessionId }: { sessionId: string }) {
+function CsvTable({ csv }: { csv: string }) {
+  const rows = csv
+    .trim()
+    .split(/\r?\n/)
+    .map((l) => l.split(","));
+  if (!rows.length) return null;
+  const [head, ...body] = rows;
+  return (
+    <table className="dt">
+      <thead>
+        <tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr>
+      </thead>
+      <tbody>
+        {body.map((r, i) => (
+          <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function DataPanel({ sessionId }: { sessionId: string }) {
   const [cwd, setCwd] = useState("");
   const [entries, setEntries] = useState<Entry[]>([]);
   const [missing, setMissing] = useState(false);
@@ -47,6 +77,7 @@ export function RightPanel({ sessionId }: { sessionId: string }) {
   );
 
   useEffect(() => {
+    setPreview(null);
     loadDir("");
   }, [loadDir]);
 
@@ -56,10 +87,11 @@ export function RightPanel({ sessionId }: { sessionId: string }) {
       loadDir(full);
       return;
     }
-    if (isImage(e.name)) {
+    const kind = kindOf(e.name);
+    if (kind === "image") {
       setPreview({
         name: e.name,
-        kind: "image",
+        kind,
         body: `${ENGINE}/sessions/${sessionId}/raw?path=${encodeURIComponent(full)}`,
       });
       return;
@@ -67,21 +99,21 @@ export function RightPanel({ sessionId }: { sessionId: string }) {
     fetch(`${ENGINE}/sessions/${sessionId}/files?path=${encodeURIComponent(full)}`)
       .then((r) => r.json())
       .then((d: FilesResp) => {
-        if (d.type === "text") setPreview({ name: e.name, kind: "text", body: d.text });
+        if (d.type === "text") setPreview({ name: e.name, kind, body: d.text });
       });
   };
 
   const up = () => {
     if (!cwd) return;
-    const parts = cwd.split("/");
-    parts.pop();
-    loadDir(parts.join("/"));
+    const p = cwd.split("/");
+    p.pop();
+    loadDir(p.join("/"));
   };
 
   return (
     <aside className="panel right">
       <div className="sec-h" style={{ marginTop: 0 }}>
-        工作区产物
+        数据 · 产物
         <button className="mini" onClick={() => loadDir(cwd)} title="刷新">
           ⟳
         </button>
@@ -113,11 +145,16 @@ export function RightPanel({ sessionId }: { sessionId: string }) {
               ✕
             </button>
           </div>
-          {preview.kind === "image" ? (
-            <img src={preview.body} alt={preview.name} />
-          ) : (
-            <pre>{preview.body}</pre>
+          {preview.kind === "image" && (
+            <img className="img-view" src={preview.body} alt={preview.name} />
           )}
+          {preview.kind === "md" && (
+            <div className="md">
+              <Markdown remarkPlugins={[remarkGfm]}>{preview.body}</Markdown>
+            </div>
+          )}
+          {preview.kind === "csv" && <CsvTable csv={preview.body} />}
+          {preview.kind === "text" && <pre>{preview.body}</pre>}
         </div>
       )}
     </aside>
