@@ -133,3 +133,23 @@ desktop/                    Tauri 外壳与前端（开发中）
 - **核心假设的灵魂未验证**（architecture.md §6）：E3 已建证伪 apparatus + 跑了判断队列**机器侧**（确定性护栏）三领域 ablation（内容依赖）；但 **draft-first 对照与人评金标准未做**（前者需 plan-first 变体、后者需真人）——核心赌注最关键部分仍未测。
 - **swarm 涌现行为未端到端验证**：机制层单测充分，但“模型自主决定 spawn 以进行多 agent 协作”的完整 demo 尚未运行（结果不稳定、成本高）。
 - **待接线与待建项**：详见 [roadmap.md](roadmap.md)，含执行模式 enforcement、`build(SessionSpec)` 全装配、数据计算骨架与受控计算 sandbox、MCP-backed capability adapter、trajectory recorder、plugin 与 workflow 绑定契约、分层记忆接口、swarm 接入 server 等（平台侧摘要见 platform.md §11）。
+
+## 8. workspace 资源组织与热加载
+
+**一个会话 = 一个 Mirage Workspace（隔离 VFS）**，挂载点（`DeepAgentsSession.__init__` 据 `SessionSpec` 装配）：
+
+| 挂载点 | 资源 | 模式 | 来源 |
+|---|---|---|---|
+| `/` | 工作区文件夹（DiskResource）| rw | `workspace_root`——manuscript / evidence / trajectory 等产物 |
+| `/db/<alias>` | Postgres | 只读 | `spec.db_specs`（结构/抽样走文件视图，JOIN 走 run_sql） |
+| `/skills`、`/corpus` | 文件夹 | 只读 | `skills_root` / `spec.corpus_dir` |
+| `/loaded/<name>` | 文件夹/文件/URL拉取/git clone | 只读 | `spec.mounts`（热加载，见下） |
+| （内部）| cache、`/dev`、observer `/.sessions` | — | Mirage 自建 |
+
+**热加载/卸载（对话中动态增减资源）**，落点：
+
+- **资源类型层** `infra/sources.py`：`classify_source` / `prepare_source`（本地文件夹/文件、http(s) URL→拉取、git→clone、postgres DSN）→ `apply_resource_delta` 增量；`extract_sources`（`@<来源>` 解析）；`make_resource_tools`+`drain_pending`（agent mount 入口的排队/排空）。
+- **装配层** `session/build.py`：`SessionSpec.mounts` 模型 · `apply_resource_delta`（纯：算新 spec）· `reconfigure_session`（关旧引擎+`build()` 重建，**同 session_id → SqliteSaver 续线程，对话不断**）。
+- **为何 rebuild+resume 而非改 live VFS**：Mirage 仅 `unmount` 公开、加挂无公开 API，改其内部正是 §7 #7 脆弱面；rebuild+resume 复用 `build()`+续跑、避开内部。代价=每次热操作重建引擎（偶发资源变更可接受）。**约束**：须在回合之间（引擎空闲）重配——故 agent 的 `mount_resource` 排队、回合后应用。
+- **入口**：REPL（`cli.py repl`）——消息内 `@<路径|URL|DSN|git>` 送 turn 前热加载（本回合可见）；agent 调 `mount_resource`/`unmount_resource`（回合后、下回合可见）；显式 `/load` `/unload` `/resources`。端到端测 `test_hot_reload.py`。
+- 仍待：server 端点（桌面热加载）；「地址」的远程 FS 整体挂载（S3/SSH，需 Mirage remote resource，更重）。
