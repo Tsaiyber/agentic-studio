@@ -37,7 +37,7 @@
 - **A3 运行期动态编排多个 plugin**
   动机：一个 workflow 由多个领域 plugin 组成（如空间数据分析）。
   落点：workflow 在运行期发现并组织多个 plugin，替代装配期固定 `composes` 的单 plugin 模式。
-  依赖：A2。状态：**运行期多 plugin 基础设施已建**（capability 工具按名解析 plugin：`gw_generate(plugin=…)`/`db_*(plugin=…)`；`chat_runtime._pset` 懒建+缓存+登记会话级关闭——多 plugin 可并存一会话、资源各自隔离按需建/关）。仍待：**跨 plugin 组合**（一个产物同时取自多个 plugin），依赖 A2 plugin↔workflow 绑定。
+  依赖：A2。状态：**已建（运行期基础设施 + 写作骨架跨-plugin 组合）**。① 基础设施：capability 工具按名解析 plugin（`gw_generate(plugin=…)`/`db_*(plugin=…)`）、`chat_runtime._pset` 懒建+缓存+登记会话级关闭（多 plugin 并存一会话、资源各自隔离）。② 组合：`grounded_brief.run_brief_multi`/`compose_briefs`——多 plugin 各跑一篇 brief（独立子工作区、各自 datasource）→ 合成一篇多领域报告（**合集语义**：每 plugin 一节、保留各自证据/引用）；2 单测。仍待：单产物内跨 plugin 共享 scope 的更深组合（跨域取数 + 统一计算），属数据计算骨架，随 **B1** 定义。
 
 ### B. workflow 骨架
 

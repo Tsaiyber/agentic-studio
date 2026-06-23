@@ -534,6 +534,60 @@ def run_brief(
             pset.close()
 
 
+# ───────────────────────── 跨 plugin 组合（A3，写作骨架）─────────────────────────
+
+
+def compose_briefs(parts: list[dict], *, title: str = "") -> str:
+    """把多个 plugin 各自的 brief 合成一篇（A3 跨-plugin 写作组合）。
+
+    语义：多领域产物 = 各领域**自洽 brief 的合集**——每 plugin 一节、保留各自证据/引用/编号。
+    单 plugin 间共享 scope 的更深组合（跨域取数再统一计算）属数据计算骨架，留待 B1 定义。
+    `parts=[{plugin, manuscript}, ...]`。
+    """
+    names = "、".join(p["plugin"] for p in parts)
+    out = [f"# {title}\n" if title else "# 多领域综合报告\n",
+           f"\n_本报告由 {len(parts)} 个领域组合：{names}_\n"]
+    for p in parts:
+        out.append(f"\n---\n\n{p['manuscript'].strip()}\n")
+    return "".join(out)
+
+
+def run_brief_multi(
+    plugin_dirs: list[str],
+    model_spec: str,
+    workspace: str,
+    *,
+    scope: dict | None = None,
+    verifier: Any = None,
+    title: str = "",
+    **kw: Any,
+) -> dict:
+    """A3 跨-plugin 组合：对每个 plugin 各跑一篇 brief（独立子工作区），再合成一篇多领域报告。
+
+    每 plugin 各建各的 provider_set（不共享），子产物落 `workspace/parts/<name>/`，合成稿落
+    `workspace/manuscript.md`。`**kw` 透传给 run_brief（guardrail / plan_first / parallel 等）。
+    """
+    parts: list[dict] = []
+    gaps: list[str] = []
+    for pdir in plugin_dirs:
+        name = Path(pdir).name
+        sub = str(Path(workspace) / "parts" / name)
+        res = run_brief(pdir, model_spec, sub, scope=scope, verifier=verifier, **kw)
+        body = Path(res["manuscript_path"]).read_text(encoding="utf-8")
+        parts.append({"plugin": name, "manuscript": body})
+        gaps += res.get("gaps", [])
+    merged = compose_briefs(parts, title=title)
+    ws = Path(workspace)
+    ws.mkdir(parents=True, exist_ok=True)
+    (ws / "manuscript.md").write_text(merged, encoding="utf-8")
+    return {
+        "manuscript_path": str(ws / "manuscript.md"),
+        "plugins": [p["plugin"] for p in parts],
+        "parts": len(parts),
+        "gaps": gaps,
+    }
+
+
 # ───────────────────────── 修订回边（单节重做，整篇确定性重装配）─────────────────────────
 
 
