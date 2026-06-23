@@ -107,8 +107,28 @@ def _ev_block(evidence: list[dict]) -> str:
     )
 
 
+def plan_section(
+    model: Any, section: dict, ev_block: str, lang: str, style: str = ""
+) -> str:
+    """plan-first（架构 §5 draft-first 的对照项）：先出本节论点-证据计划（不写正文）。
+
+    draft-first（默认）直接 compose 正文；plan-first 先定计划再写——E3 灵魂 ablation 的 toggle。
+    """
+    sys = prompts.render("plan_sys", lang=lang)
+    if style:
+        sys += f"\n\n【文风指南（须遵循）】\n{style}"
+    user = (
+        f"【章节规格】\n标题：{section.get('title', '')}\n"
+        f"内容要求：{section.get('content', '')}\n"
+        f"key_question：{section.get('key_question', '')}\n\n"
+        f"【证据】(只能引用这些 id)\n{ev_block}"
+    )
+    return getattr(model.invoke([("system", sys), ("human", user)]), "content", "").strip()
+
+
 def compose_section(
-    model: Any, section: dict, ev_block: str, lang: str, target: int, style: str = ""
+    model: Any, section: dict, ev_block: str, lang: str, target: int, style: str = "",
+    plan: str = "",
 ) -> str:
     sys = prompts.render("compose_sys", lang=lang, target=target or 800)
     if style:
@@ -119,6 +139,8 @@ def compose_section(
         f"key_question：{section.get('key_question', '')}\n\n"
         f"【证据】(只能引用这些 id)\n{ev_block}"
     )
+    if plan:  # plan-first：把先定的计划作为撰写约束注入
+        user += f"\n\n【写作计划（先定后写，须遵循）】\n{plan}"
     return getattr(model.invoke([("system", sys), ("human", user)]), "content", "").strip()
 
 
@@ -173,11 +195,14 @@ def write_section(
     max_expand: int = MAX_EXPAND,
     max_repair: int = MAX_REPAIR,  # 确定性违例（cite/number）的定向修复轮数（内环自纠）
     guardrail: bool = True,  # False=关自纠修复环（仍测量入队、仅不修复；E3 ablation）
+    plan_first: bool = False,  # True=plan-first 对照（先定计划再写）；E3 灵魂 ablation
     verifier: Any = None,  # 有 .verify(claim, source)→(verdict,reason) 则 in-loop 保真（§8）
     on_event: Callable[[str, Any], None] | None = None,
 ) -> tuple[str, list[JudgmentItem], dict]:
     """写一节：compose → 字数环（measure→expand）→ **自纠环**（cite/number 违例→定向修复→复检）
     → 残留违例 + verifier 结论入判断队列。返回 (正文, 判断队列条目, 统计)。
+
+    plan_first=True：compose 前先 plan_section 出计划再据此写（架构 §5 draft-first 对照项）。
     """
     model = get_chat_model(model_spec, temperature=0.4)
     valid_ids = [e["id"] for e in evidence]
@@ -185,7 +210,12 @@ def write_section(
     sid = section.get("id", "?")
     target = section.get("word_count") or 0
 
-    text = compose_section(model, section, ev, lang, target, style)
+    plan = ""
+    if plan_first:
+        plan = plan_section(model, section, ev, lang, style)
+        if on_event:
+            on_event("plan", {"section": sid, "plan_chars": len(plan)})
+    text = compose_section(model, section, ev, lang, target, style, plan=plan)
     if on_event:
         on_event("compose", {"section": sid, "wc": count_words(text)})
 

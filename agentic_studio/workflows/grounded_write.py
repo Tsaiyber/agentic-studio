@@ -63,7 +63,8 @@ def _references(node_ids: list[str], corpus: Any) -> dict[str, str]:
             out[nid] = nid
             continue
         authors = "、".join(e.authors[:3]) + ("等" if len(e.authors) > 3 else "")
-        parts = [p for p in [authors, f"（{e.year}）" if e.year else "", e.title, e.venue, e.doi] if p]
+        year = f"（{e.year}）" if e.year else ""
+        parts = [p for p in [authors, year, e.title, e.venue, e.doi] if p]
         out[nid] = ". ".join(parts) if parts else (e.title or nid)
     return out
 
@@ -90,6 +91,7 @@ def generate_v0(
     workspace: str,
     *,
     guardrail: bool = True,  # False=关写作微环确定性自纠修复（E3 phase-2 ablation，corpus 路径）
+    plan_first: bool = False,  # True=plan-first 对照（E3 灵魂 ablation，draft-first 默认）
     on_event: Callable[[str, Any], None] | None = None,
 ) -> dict:
     """逐节 研究→写作 → assemble → 落 workspace。返回路径与判断队列。"""
@@ -100,11 +102,16 @@ def generate_v0(
 
     for sec in sections:
         sid = sec.get("id", "?")
-        scope = f"{sec.get('title','')}：{sec.get('content','')}（key_question: {sec.get('key_question','')}）"
+        scope = (f"{sec.get('title','')}：{sec.get('content','')}"
+                 f"（key_question: {sec.get('key_question','')}）")
         if on_event:
             on_event("research_start", {"section": sid, "scope": sec.get("title", "")})
-        wm = run_research_scope(scope, searcher, verifier, model_spec,
-                                on_event=lambda t, a, sid=sid: on_event and on_event(f"R:{t}", {"section": sid, **(a if isinstance(a, dict) else {})}))
+
+        def _relay(t, a, sid=sid):
+            if on_event:
+                on_event(f"R:{t}", {"section": sid, **(a if isinstance(a, dict) else {})})
+
+        wm = run_research_scope(scope, searcher, verifier, model_spec, on_event=_relay)
         (ws / "evidence" / f"{sid}.md").write_text(wm.export_evidence(), encoding="utf-8")
         evidence = [
             {
@@ -119,12 +126,14 @@ def generate_v0(
             on_event("write_start", {"section": sid, "evidence": len(evidence)})
         text, items, stats = write_section(
             sec, evidence, model_spec, verifier=verifier, guardrail=guardrail,
+            plan_first=plan_first,
             on_event=lambda t, a: on_event and on_event(f"W:{t}", a),
         )
         drafted.append({"section": sec, "text": text})
         all_items.extend(items)
         if on_event:
-            on_event("section_done", {"section": sid, "wc": stats.get("word_count"), "dangling": stats.get("dangling")})
+            on_event("section_done", {"section": sid, "wc": stats.get("word_count"),
+                                      "dangling": stats.get("dangling")})
 
     body, ref_md = assemble(drafted, searcher.corpus)
     manuscript = body + "\n\n" + ref_md
