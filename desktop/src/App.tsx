@@ -1,13 +1,15 @@
+import { HttpAgent } from "@ag-ui/client";
 import { CopilotKit } from "@copilotkit/react-core";
 import { CopilotChat } from "@copilotkit/react-ui";
 import "@copilotkit/react-ui/styles.css";
 
-// 本地单机：引擎 sidecar 暴露 AG-UI 协议端点（SSE）。CopilotKit 直连，无需 Node runtime。
-const ENGINE = "http://127.0.0.1:8765";
+// 本地单机：引擎 sidecar 暴露 AG-UI 协议端点（SSE）。CopilotKit 直连「自管 agent」，
+// 无需 CopilotKit Node runtime（故不用 runtimeUrl，那是连 CopilotKit 自家 runtime 的）。
+const agenticStudio = new HttpAgent({ url: "http://127.0.0.1:8765/agui" });
 
 export default function App() {
   return (
-    <CopilotKit runtimeUrl={`${ENGINE}/agui`}>
+    <CopilotKit agents__unsafe_dev_only={{ default: agenticStudio }}>
       <div className="studio">
         <aside className="panel left">
           <div className="brand">Agentic Studio</div>
