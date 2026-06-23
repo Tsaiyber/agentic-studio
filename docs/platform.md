@@ -74,6 +74,17 @@ workflow 不是单一实体，而是“任务模式骨架 × 领域填充”的�
 - **空/○ 格非缺陷**：声明式 swarm（左下 fanout 已覆盖确定性并发需求）与 scripted 引擎按纪律 8 待消费者再建。
 - 两轴正交的实证：同一 grounded-write 骨架，配 plugin 落「声明式·单/fanout」，无 plugin 时其研究子树落「涌现式·fanout」（deepresearch）。
 
+### 组合的代数状态：规格 / 缺口 / 闭合时机
+
+承载关系（tool ⊏ capability ⊏ workflow）作为一套**组合代数**，当前与目标的形式状态：
+
+- **当前**：`composes` 是**名字可达的自由幺半群**（`compose=集合并`，单位元=∅，`resolve_units` 求闭包）。`⊗` 是**全函数、无接口**——故无法表达"需要/提供""充分性""版本相容"。
+- **目标（已知结构，非前沿）**：带接口的**组件组合代数**。每单位声明 `prov/req ⊆ Σ`（Σ=骨架槽位词汇，如 grounded-writing 的 `{Outline, ScopeSchema, EvidenceProvider, Renderer, Style}`）；`⊗` 为**偏运算**（`req' = (req∪req)\prov`），**闭合 ⟺ `req=∅` ⟺ 充分**；构成交换幺半群，外加边界算子 `⌊u⌋`（嵌入为工具→per-单位执行档）与版本约束。
+- **缺口分层**（详见 architecture 讨论）：**结构装配层已闭**（确定、可扩、可审计）；**语义契约层**（声明=实现 G1、可见性 enforcement G2、资源需求完备 G5）与**组合代数层**（类型/充分性 G3、plugin-provider 统一 G4、per-单位档 G7、版本 G8）**留白**。
+- **本质不可由代数闭合**：跨 plugin 的**语义 JOIN**（异构领域数据合成一个产物）属**骨架算子**（数据计算骨架 B1），不属 `⊗`——`⊗` 只定"哪个 plugin 填哪个槽"。
+
+**闭合时机（判断）**：组合代数的**工程价值随 `骨架数×plugin 数` 增长**；当前 1 骨架/1 plugin，组合肉眼可查，建全代数属投机（纪律 8）+ 有 Σ 锁错风险。故**现在它是设计指南针**（判断组合做法是否推广、定闭合时机），**待第二个骨架（B1）+ 第二个 plugin 出现、组合不再可眼查时再建**。最小先行片：G3（manifest 声明 `provides/requires` + 装配期充分性校验，把 `lint_plugin`/`validate_scope` 的临时检查升成声明式 closure）——可选，把隐式契约自文档化。
+
 ---
 
 ## 2. 三层视角：runtime / 功能单位 / plugin
