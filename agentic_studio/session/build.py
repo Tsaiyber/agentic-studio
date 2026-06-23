@@ -54,6 +54,37 @@ def resolve_units(units: list[str], registry: UnitRegistry) -> tuple[list[str], 
     return caps, mode
 
 
+def apply_resource_delta(
+    spec: SessionSpec,
+    *,
+    add_mounts: dict[str, str] | None = None,
+    remove_mounts: list[str] | None = None,
+    add_db: list[tuple[str, str]] | None = None,
+    remove_db: list[str] | None = None,
+    corpus_dir: str | None = None,
+) -> SessionSpec:
+    """热加载/卸载：算出资源变更后的新 SessionSpec（**纯函数**，不动 spec 本体）。
+
+    调用方据此 `build()` 重建引擎——同 session_id/workspace → SqliteSaver 恢复线程态，**对话不断**
+    （避开 Mirage live-mount 内部，即 #7 脆弱面）。同前缀/alias：先删后加，add 优先（= 覆盖）。
+    `corpus_dir=""` 表示卸载 corpus；`None` 表示不变。
+    """
+    mounts = dict(spec.mounts)
+    for p in remove_mounts or []:
+        mounts.pop(p, None)
+    mounts.update(add_mounts or {})
+    db = list(spec.db_specs)
+    if remove_db:
+        drop = set(remove_db)
+        db = [(a, d) for a, d in db if a not in drop]
+    for alias, dsn in add_db or []:
+        db = [(a, d) for a, d in db if a != alias] + [(alias, dsn)]  # 同 alias 覆盖
+    update: dict[str, Any] = {"mounts": mounts, "db_specs": db}
+    if corpus_dir is not None:
+        update["corpus_dir"] = corpus_dir or None
+    return spec.model_copy(update=update)
+
+
 def _validate_resources(
     unit_names: list[str], registry: UnitRegistry, db_specs: list[tuple[str, str]]
 ) -> None:
@@ -239,6 +270,7 @@ def build(
     mounts = {"/skills": str(skills_root)}
     if spec.corpus_dir:
         mounts["/corpus"] = spec.corpus_dir
+    mounts.update(spec.mounts)  # 额外只读挂载（folders/files；热加载经 apply_resource_delta 增减）
     write_session_meta(spec.workspace_root, spec.session_id, plugin=",".join(spec.units))
     return _construct(
         session_id=spec.session_id,
