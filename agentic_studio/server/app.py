@@ -304,6 +304,46 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
         finally:
             rt.close()
 
+    @app.websocket("/swarm/stream")
+    async def swarm_stream(ws: WebSocket) -> None:
+        """流式版 swarm（C2 WS）：首帧收 RunSwarm，coordinator 经引擎 `aprompt()` **实时**回事件，
+        子 agent 跑完后让 coordinator 汇总，末帧回 swarm_done（成员/plan）。经 aprompt 桥，不在事件
+        循环里直驱同步引擎。"""
+        await ws.accept()
+        try:
+            body = RunSwarm(**await ws.receive_json())
+            if not _SID_RE.match(body.session_id):
+                await ws.send_json({"type": "error", "text": "invalid session id"})
+                return
+            from agentic_studio.infra.swarm import SwarmRuntime
+
+            caps = body.capabilities or resolve_units(skills_root)[0]
+            rt = SwarmRuntime(
+                base_dir=base_dir, skills_root=skills_root,
+                model=body.model or default_model, capabilities=tuple(caps),
+                max_depth=body.max_depth,
+            )
+            coord = rt.open_root(body.session_id)
+            try:
+                async for ev in coord.aprompt(body.task):       # coordinator 实时事件
+                    await ws.send_json(_event_json(ev))
+                await asyncio.to_thread(rt.join, 300)            # 等子 agent（阻塞 → 线程池）
+                if coord.inbox.pending():
+                    async for ev in coord.aprompt("请汇总各子 agent 的完成报告，给出最终结论。"):
+                        await ws.send_json(_event_json(ev))
+                snap = rt.snapshot()
+                await ws.send_json({"type": "swarm_done",
+                                    "data": {"agents": snap["agents"], "plans": snap["plans"]}})
+            finally:
+                rt.close()
+        except WebSocketDisconnect:
+            pass
+        except Exception as e:  # noqa: BLE001 —— 转 error 帧，不崩 WS
+            try:
+                await ws.send_json({"type": "error", "text": f"{type(e).__name__}: {e}"})
+            except Exception:  # noqa: BLE001
+                pass
+
     @app.websocket("/sessions/{sid}/chat")
     async def chat(ws: WebSocket, sid: str) -> None:
         """一连接多回合。出站走 `out` 队列由 pump 发；入站 recv 循环**不阻塞**，故工具人审的

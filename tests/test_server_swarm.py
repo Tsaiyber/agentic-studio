@@ -20,6 +20,9 @@ class _FakeCoord:
     def prompt(self, task: str):
         yield SessionEvent(type="text_delta", text=f"汇总:{task}")
 
+    async def aprompt(self, task: str):
+        yield SessionEvent(type="text_delta", text=f"流式:{task}")
+
 
 class _FakeRT:
     """替身 SwarmRuntime：验证 /swarm 端点的接线（创建→open_root→驱动→snapshot→close）。"""
@@ -76,3 +79,21 @@ def test_run_swarm_rejects_bad_sid(tmp_path, monkeypatch):
     r = client.post("/swarm", json={"session_id": "bad id!", "task": "x",
                                     "capabilities": ["metric-query"]})
     assert r.status_code == 400  # _safe_sid 拒非法 id
+
+
+def test_swarm_stream_ws_streams_then_done(tmp_path, monkeypatch):
+    import agentic_studio.infra.swarm as swarm_mod
+    monkeypatch.setattr(swarm_mod, "SwarmRuntime", _FakeRT)
+    from fastapi.testclient import TestClient
+
+    from agentic_studio.server.app import create_app
+
+    app = create_app(base_dir=str(tmp_path), skills_root=str(tmp_path), default_model="fake:model")
+    client = TestClient(app)
+    with client.websocket_connect("/swarm/stream") as wsc:
+        wsc.send_json({"session_id": "sw1", "task": "做X", "capabilities": ["metric-query"]})
+        ev1 = wsc.receive_json()
+        assert ev1["type"] == "text_delta" and "流式:做X" in ev1["text"]   # coordinator 实时事件
+        ev2 = wsc.receive_json()
+        assert ev2["type"] == "swarm_done"                                 # 末帧成员/plan
+        assert ev2["data"]["agents"][0]["session_id"] == "sw1"
