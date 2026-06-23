@@ -1,33 +1,102 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { getTheme, type Theme, toggleTheme } from "./theme";
 
 const ENGINE = "http://127.0.0.1:8765";
 
-interface Unit {
+interface Config {
+  capabilities: string[];
+  model: string;
+  available: string[];
+}
+interface Mcp {
   name: string;
-  kind: string;
-  description: string;
+  command: string;
+  args?: string[];
 }
 
-const KINDS: { kind: string; title: string }[] = [
-  { kind: "capability", title: "能力" },
-  { kind: "workflow", title: "工作流" },
-  { kind: "plugin", title: "领域 plugin" },
-];
-
-export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function SettingsDrawer({
+  open,
+  onClose,
+  sessionId,
+}: {
+  open: boolean;
+  onClose: () => void;
+  sessionId: string;
+}) {
   const [theme, setTheme] = useState<Theme>(getTheme());
-  const [units, setUnits] = useState<Unit[]>([]);
+  const [cfg, setCfg] = useState<Config | null>(null);
+  const [model, setModel] = useState("");
+  const [mcp, setMcp] = useState<Mcp[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({ name: "", command: "", args: "" });
 
+  const load = useCallback(() => {
+    fetch(`${ENGINE}/sessions/${sessionId}/config`)
+      .then((r) => r.json())
+      .then((c: Config) => {
+        setCfg(c);
+        setModel(c.model);
+      })
+      .catch(() => {});
+    fetch(`${ENGINE}/sessions/${sessionId}/mcp`)
+      .then((r) => r.json())
+      .then((d) => setMcp(d.mcp ?? []))
+      .catch(() => {});
+  }, [sessionId]);
   useEffect(() => {
-    if (open) {
-      fetch(`${ENGINE}/skills`)
-        .then((r) => r.json())
-        .then((d) => setUnits(d.units ?? []))
-        .catch(() => {});
-    }
-  }, [open]);
+    if (open) load();
+  }, [open, load]);
+
+  const patch = (body: object, after: (c: Config) => void) => {
+    setBusy(true);
+    fetch(`${ENGINE}/sessions/${sessionId}/config`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    })
+      .then((r) => r.json())
+      .then(after)
+      .catch(() => {})
+      .finally(() => setBusy(false));
+  };
+
+  const toggleCap = (name: string) => {
+    if (!cfg) return;
+    const next = cfg.capabilities.includes(name)
+      ? cfg.capabilities.filter((c) => c !== name)
+      : [...cfg.capabilities, name];
+    patch({ capabilities: next }, (c) => setCfg({ ...cfg, capabilities: c.capabilities }));
+  };
+  const applyModel = () => patch({ model }, (c) => cfg && setCfg({ ...cfg, model: c.model }));
+
+  const addMcp = () => {
+    if (!form.name.trim() || !form.command.trim()) return;
+    setBusy(true);
+    const args = form.args.trim() ? form.args.trim().split(/\s+/) : undefined;
+    fetch(`${ENGINE}/sessions/${sessionId}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: form.name.trim(), command: form.command.trim(), args }),
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        setMcp(d.mcp ?? []);
+        setForm({ name: "", command: "", args: "" });
+      })
+      .catch(() => {})
+      .finally(() => setBusy(false));
+  };
+  const removeMcp = (name: string) => {
+    setBusy(true);
+    fetch(`${ENGINE}/sessions/${sessionId}/mcp?name=${encodeURIComponent(name)}`, {
+      method: "DELETE",
+    })
+      .then((r) => r.json())
+      .then((d) => setMcp(d.mcp ?? []))
+      .catch(() => {})
+      .finally(() => setBusy(false));
+  };
 
   if (!open) return null;
   return (
@@ -35,7 +104,7 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
       <div className="drawer-scrim" onClick={onClose} />
       <div className="drawer">
         <div className="sec-h" style={{ marginTop: 0 }}>
-          设置
+          设置{busy ? " · …" : ""}
           <button className="mini" onClick={onClose}>
             ✕
           </button>
@@ -50,31 +119,75 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
 
         <div className="sec">
           <div className="sec-h">模型</div>
-          <div className="dim">切换：Phase B</div>
+          <div className="res-row">
+            <input
+              className="cfg-in"
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              placeholder="provider:model"
+            />
+            <button className="mini" disabled={busy} onClick={applyModel}>
+              应用
+            </button>
+          </div>
         </div>
 
-        {KINDS.map(({ kind, title }) => {
-          const items = units.filter((u) => u.kind === kind);
-          if (!items.length) return null;
-          return (
-            <div className="sec" key={kind}>
-              <div className="sec-h">
-                {title}
-                <span className="count">{items.length}</span>
-              </div>
-              {items.map((u) => (
-                <div className="unit" key={u.name} title={u.description}>
-                  <div className="unit-name">{u.name}</div>
-                  <div className="unit-desc">{u.description}</div>
-                </div>
-              ))}
-            </div>
-          );
-        })}
+        <div className="sec">
+          <div className="sec-h">能力 / plugin（开关即重建）</div>
+          {cfg?.available.map((name) => (
+            <label className="ck" key={name}>
+              <input
+                type="checkbox"
+                checked={cfg.capabilities.includes(name)}
+                disabled={busy}
+                onChange={() => toggleCap(name)}
+              />
+              {name}
+            </label>
+          ))}
+        </div>
 
         <div className="sec">
-          <div className="sec-h">MCP 管理</div>
-          <div className="dim">增删 MCP 服务器：Phase B</div>
+          <div className="sec-h">MCP 服务器（stdio）</div>
+          <div className="res-add">
+            <input
+              className="cfg-in"
+              placeholder="名称"
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+            />
+            <input
+              className="cfg-in"
+              placeholder="命令 如 npx"
+              value={form.command}
+              onChange={(e) => setForm({ ...form, command: e.target.value })}
+            />
+            <div className="res-row">
+              <input
+                className="cfg-in"
+                placeholder="参数(空格分隔) 如 -y server-x"
+                value={form.args}
+                onChange={(e) => setForm({ ...form, args: e.target.value })}
+              />
+              <button className="mini" disabled={busy} onClick={addMcp}>
+                挂载
+              </button>
+            </div>
+          </div>
+          {mcp.map((m) => (
+            <div className="unit" key={m.name}>
+              <div className="unit-name">
+                {m.name}
+                <button className="mini" onClick={() => removeMcp(m.name)}>
+                  ✕
+                </button>
+              </div>
+              <div className="unit-desc">
+                {m.command} {(m.args ?? []).join(" ")}
+              </div>
+            </div>
+          ))}
+          {!mcp.length && <div className="dim">（未挂 MCP）</div>}
         </div>
       </div>
     </>

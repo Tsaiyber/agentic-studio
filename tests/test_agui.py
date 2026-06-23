@@ -117,6 +117,48 @@ def test_resources_mount_unmount_wiring(tmp_path):
     assert not any(m["prefix"] == "/loaded/mydata" for m in r3.json()["mounts"])
 
 
+def test_config_get_and_patch(tmp_path):
+    """能力/模型设置端点：GET 返回当前+可选；PATCH 透传 set_config（faked，不真 build）。"""
+    from fastapi.testclient import TestClient
+    app = _app(tmp_path)
+    mgr = app.state.manager
+    attrs = {"capabilities": ["grounded-writing"], "model": "deepseek:x", "mcp": []}
+    holder = type("H", (), attrs)()
+    mgr.open = lambda sid, **k: holder
+    cap = {}
+
+    def fake_set_config(sid, *, capabilities=None, model=None):
+        cap["capabilities"] = capabilities
+        cap["model"] = model
+        if capabilities is not None:
+            holder.capabilities = capabilities
+        return holder
+
+    mgr.set_config = fake_set_config
+    client = TestClient(app)
+    g = client.get("/sessions/s1/config").json()
+    assert g["capabilities"] == ["grounded-writing"]
+    assert "geoio" in g["available"]                       # 全部可选能力在列
+    p = client.patch("/sessions/s1/config", json={"capabilities": ["grounded-writing", "geoio"]})
+    assert p.status_code == 200 and cap["capabilities"] == ["grounded-writing", "geoio"]
+
+
+def test_mcp_add_list_remove(tmp_path):
+    """MCP 端点接线：增（同名覆盖）/列/删；faked set_mcp 不真 spawn。"""
+    from fastapi.testclient import TestClient
+    app = _app(tmp_path)
+    mgr = app.state.manager
+    holder = type("H", (), {"capabilities": ["grounded-writing"], "model": "m", "mcp": []})()
+    mgr.open = lambda sid, **k: holder
+    mgr.set_mcp = lambda sid, mcp: (setattr(holder, "mcp", mcp), holder)[1]
+    client = TestClient(app)
+    assert client.get("/sessions/s1/mcp").json()["mcp"] == []
+    r = client.post("/sessions/s1/mcp", json={"name": "fs", "command": "npx", "args": ["-y", "x"]})
+    assert any(m["name"] == "fs" and m["command"] == "npx" for m in r.json()["mcp"])
+    r2 = client.delete("/sessions/s1/mcp", params={"name": "fs"})
+    assert r2.json()["mcp"] == []
+
+
 def test_agui_rejects_bad_thread_id(tmp_path):
     from fastapi.testclient import TestClient
     client = TestClient(_app(tmp_path))

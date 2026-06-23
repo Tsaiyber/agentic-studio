@@ -69,7 +69,11 @@ export default function App() {
         <DataPanel key={active} sessionId={active} />
       </div>
 
-      <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        sessionId={active}
+      />
     </div>
   );
 }

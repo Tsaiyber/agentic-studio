@@ -124,3 +124,9 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
   background: var(--panel); border-left: 1px solid var(--line); padding: 14px; overflow: auto;
   box-shadow: -8px 0 24px rgba(0,0,0,0.3);
 }
+.cfg-in {
+  flex: 1; min-width: 0; width: 100%; background: var(--panel-2); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 12px; margin-bottom: 5px;
+}
+.cfg-in:focus { outline: none; border-color: var(--accent); }
+.ck { display: flex; align-items: center; gap: 7px; font-size: 13px; padding: 3px 0; cursor: pointer; }

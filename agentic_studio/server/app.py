@@ -58,12 +58,18 @@ class _Engine:
     """一个打开的会话引擎 + 串行化锁（同会话一次只跑一回合）。"""
 
     def __init__(
-        self, engine: Any, model: str, capabilities: list[str], spec: SessionSpec
+        self,
+        engine: Any,
+        model: str,
+        capabilities: list[str],
+        spec: SessionSpec,
+        mcp: list[dict] | None = None,
     ) -> None:
         self.engine = engine
         self.model = model
-        self.capabilities = capabilities
+        self.capabilities = capabilities  # 基础能力（不含 MCP 动态能力名）
         self.spec = spec  # 持有 SessionSpec → 支持资源热加载（reconfigure）
+        self.mcp = mcp or []  # 本会话挂的 MCP 服务器配置 [{name,command,args}]
         self.lock = threading.Lock()
 
 
@@ -80,6 +86,23 @@ class SessionManager:
     def workspace_for(self, sid: str) -> str:
         return str(Path(self.base_dir) / f"write-{sid}")
 
+    def _registry_for(self, mcp: list[dict]) -> Any:
+        """基础注册表 + 本会话的 MCP 服务器（注册为能力，供 build 解析其工具）。"""
+        from agentic_studio.infra.mcp_adapter import register_mcp_stdio
+        from agentic_studio.workflows.chat_runtime import build_unit_registry
+
+        reg = build_unit_registry(self.skills_root)
+        for c in mcp:
+            register_mcp_stdio(
+                reg, c["name"], c["command"], c.get("args"),
+                description=c.get("description", f"MCP: {c['name']}"), override=True,
+            )
+        return reg
+
+    @staticmethod
+    def _units(base_caps: list[str], mcp: list[dict]) -> list[str]:
+        return list(base_caps) + [c["name"] for c in mcp]
+
     def open(
         self,
         sid: str,
@@ -88,11 +111,7 @@ class SessionManager:
         capabilities: list[str] | None = None,
         corpus: str | None = None,
     ) -> _Engine:
-        """取已开会话；没有/配置变了则 `build_chat_session` 重建。
-
-        **重建判据**：传入的 model 或 capabilities 与已开实例不同 → 关旧建新（= 模型切换 /
-        能力启停经 WS payload 自然生效）。构造含 Mirage，须在工作线程里调用（非事件循环）。
-        """
+        """取已开会话；没有/配置变了则重建（同 session_id → SqliteSaver 续线程不断）。"""
         caps = capabilities or resolve_units(self.skills_root)[0]
         mdl = model or self.default_model
         with self._guard:
@@ -102,7 +121,7 @@ class SessionManager:
                 same_caps = capabilities is None or holder.capabilities == caps
                 if same_model and same_caps:
                     return holder
-                stale = self._open.pop(sid)  # 配置变了 → 摘掉旧的，锁外关闭+重建
+                stale = self._open.pop(sid)
             else:
                 stale = None
         if stale is not None:
@@ -115,22 +134,57 @@ class SessionManager:
             units=list(caps), model=mdl, corpus_dir=corpus,
         )
         engine = build(spec, skills_root=self.skills_root)
-        holder = _Engine(engine, mdl, caps, spec)
+        holder = _Engine(engine, mdl, caps, spec, mcp=[])
         with self._guard:
             self._open[sid] = holder
             return holder
 
-    def reconfigure(self, sid: str, **delta: Any) -> _Engine:
-        """热加载/卸载：取持有 spec → reconfigure_session（关旧+重建+续线程）→ 替换持有。
+    def _rebuild(self, sid: str, *, base_caps: list[str], model: str, mcp: list[dict]) -> _Engine:
+        """以新 (base_caps, model, mcp) 重建，保留 mounts/db/corpus；关旧 + 续线程。锁内。"""
+        holder = self.open(sid)
+        with holder.lock:
+            reg = self._registry_for(mcp)
+            new_spec = holder.spec.model_copy(
+                update={"units": self._units(base_caps, mcp), "model": model}
+            )
+            try:
+                holder.engine.close()
+            except Exception:  # noqa: BLE001
+                pass
+            engine = build(new_spec, skills_root=self.skills_root, registry=reg)
+            new_holder = _Engine(engine, model, list(base_caps), new_spec, mcp=mcp)
+        with self._guard:
+            self._open[sid] = new_holder
+        return new_holder
 
-        在 session 锁内做（旧引擎须空闲）。**delta 透传 apply_resource_delta。
-        """
+    def set_config(
+        self, sid: str, *, capabilities: list[str] | None = None, model: str | None = None
+    ) -> _Engine:
+        """切换基础能力 / 模型（保留资源 + MCP）。"""
+        holder = self.open(sid)
+        return self._rebuild(
+            sid,
+            base_caps=capabilities if capabilities is not None else holder.capabilities,
+            model=model or holder.model,
+            mcp=holder.mcp,
+        )
+
+    def set_mcp(self, sid: str, mcp: list[dict]) -> _Engine:
+        """设置本会话的 MCP 服务器集（保留能力/模型/资源）。"""
+        holder = self.open(sid)
+        return self._rebuild(sid, base_caps=holder.capabilities, model=holder.model, mcp=mcp)
+
+    def reconfigure(self, sid: str, **delta: Any) -> _Engine:
+        """资源热加载/卸载：reconfigure_session（关旧+重建+续线程），保留能力/MCP。锁内。"""
         holder = self.open(sid)
         with holder.lock:
             new_spec, new_engine = reconfigure_session(
-                holder.engine, holder.spec, skills_root=self.skills_root, **delta
+                holder.engine, holder.spec, skills_root=self.skills_root,
+                registry=self._registry_for(holder.mcp), **delta,
             )
-            new_holder = _Engine(new_engine, holder.model, holder.capabilities, new_spec)
+            new_holder = _Engine(
+                new_engine, holder.model, holder.capabilities, new_spec, mcp=holder.mcp
+            )
         with self._guard:
             self._open[sid] = new_holder
         return new_holder
@@ -171,6 +225,18 @@ class CreateSession(BaseModel):
 class MountResource(BaseModel):
     source: str  # 文件夹/文件路径、http(s) URL、git 仓库、或 postgres DSN
     name: str | None = None
+
+
+class SessionConfig(BaseModel):
+    capabilities: list[str] | None = None
+    model: str | None = None
+
+
+class McpServer(BaseModel):
+    name: str
+    command: str
+    args: list[str] | None = None
+    description: str | None = None
 
 
 class PatchSession(BaseModel):
@@ -311,6 +377,37 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
             delta = {"remove_db": [prefix]}
         mgr.reconfigure(s, **delta)
         return list_resources(s)
+
+    @app.get("/sessions/{sid}/config")
+    def get_config(sid: str) -> dict:
+        """会话当前基础能力 + 模型 + 全部可选能力（供设置面板开关）。"""
+        h = mgr.open(_safe_sid(sid))
+        caps_all, _ = resolve_units(skills_root)
+        return {"capabilities": h.capabilities, "model": h.model, "available": caps_all}
+
+    @app.patch("/sessions/{sid}/config")
+    def set_config_ep(sid: str, body: SessionConfig) -> dict:
+        """切换基础能力 / 模型（保留资源 + MCP）→ 重建、续线程。"""
+        h = mgr.set_config(_safe_sid(sid), capabilities=body.capabilities, model=body.model)
+        return {"capabilities": h.capabilities, "model": h.model}
+
+    @app.get("/sessions/{sid}/mcp")
+    def list_mcp(sid: str) -> dict:
+        return {"mcp": mgr.open(_safe_sid(sid)).mcp}
+
+    @app.post("/sessions/{sid}/mcp")
+    def add_mcp(sid: str, body: McpServer) -> dict:
+        """挂一个 MCP 服务器（stdio：command + args）→ 注册为能力、重建。同名覆盖。"""
+        s = _safe_sid(sid)
+        cur = mgr.open(s).mcp
+        nxt = [m for m in cur if m["name"] != body.name] + [body.model_dump(exclude_none=True)]
+        return {"mcp": mgr.set_mcp(s, nxt).mcp}
+
+    @app.delete("/sessions/{sid}/mcp")
+    def remove_mcp(sid: str, name: str) -> dict:
+        s = _safe_sid(sid)
+        cur = mgr.open(s).mcp
+        return {"mcp": mgr.set_mcp(s, [m for m in cur if m["name"] != name]).mcp}
 
     @app.get("/sessions/{sid}/history")
     def history(sid: str) -> dict:
