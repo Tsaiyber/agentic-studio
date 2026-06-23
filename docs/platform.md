@@ -59,6 +59,21 @@ workflow 不是单一实体，而是“任务模式骨架 × 领域填充”的�
 2. **grounding 形态随骨架而变**（architecture.md 不变量 4 的细化）：写作骨架为保真重读来源；计算骨架为可复现计算与溯源。同一原则（交付级可追溯）在不同认知模式下取不同形态。
 3. **权限四围栏**（§8.2）横切所有执行。
 
+### 两轴上的 as-built 落点图
+
+把当前实现摆到「确定性来源 × 并发形态」格子上（承载层在格内标注；✅ 已建测 / ◐ 部分 / ○ 仅设计）：
+
+| 确定性来源 ＼ 并发形态 | 单 agent | 确定性 fanout | 动态 swarm |
+|---|---|---|---|
+| **声明式**（有 plugin → scripted/guarded） | `grounded-write @cropland` ✅（capability+workflow：`run_brief` 逐节取数写作，guarded 档）；`metric-query` db 工具 ✅ | 节级并行写作 ✅（`run_brief` ThreadPool）；figures/tables 确定性渲染 ✅ | ○ scripted swarm 无消费者（`build` 见 scripted→NotImplementedError，纪律 8 不预建） |
+| **涌现式**（无 plugin → autonomous） | `chat`/`write`/`repl` 会话 ✅（capability 工具自治） | `deepresearch` ✅（workflow：agent 自主 research fanout，已验 2568 篇） | `cli swarm` + `POST /swarm` ✅（coordinator 自主 spawn 子 agent，C2） |
+
+读法与边界：
+- **格内是承载**（capability / workflow）；**tool** 是 capability 的内部构件，不单独占格（不变量 9）。
+- **plugin 横切**：`cropland-spatiotemporal` ✅ 注入左上「声明式」格（驱动 grounded-write）；运行期按名解析、多 plugin 可并存一会话（A3 基础设施 ✅，跨 plugin 组合 ○）。
+- **空/○ 格非缺陷**：声明式 swarm（左下 fanout 已覆盖确定性并发需求）与 scripted 引擎按纪律 8 待消费者再建。
+- 两轴正交的实证：同一 grounded-write 骨架，配 plugin 落「声明式·单/fanout」，无 plugin 时其研究子树落「涌现式·fanout」（deepresearch）。
+
 ---
 
 ## 2. 三层视角：runtime / 功能单位 / plugin
