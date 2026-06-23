@@ -5,46 +5,9 @@
     <link rel="stylesheet" href="/src/styles.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Agentic Studio</title>
-    <script type="module" src="/src/main.ts" defer></script>
   </head>
   <body>
-    <div id="app">
-      <!-- 左：会话侧栏 -->
-      <aside id="sidebar">
-        <div class="bar">
-          <span class="brand">Agentic Studio</span>
-          <button id="new-session" title="新建会话">＋</button>
-        </div>
-        <ul id="session-list"></ul>
-        <div id="engine-status" class="status">引擎：检测中…</div>
-      </aside>
-
-      <!-- 中：对话 -->
-      <main id="chat">
-        <header id="chat-head">
-          <span id="active-title">（未选会话）</span>
-          <div class="controls">
-            <select id="model-select" title="模型"></select>
-            <div id="caps" class="caps" title="挂载能力"></div>
-            <label class="gate" title="开启后每个工具执行前需你批准"><input type="checkbox" id="gate-toggle"> 审批</label>
-          </div>
-        </header>
-        <div id="messages"></div>
-        <form id="composer">
-          <input type="file" id="file-input" hidden />
-          <button id="attach" type="button" title="附加文件">📎</button>
-          <textarea id="input" rows="2"
-            placeholder="输入消息… 例：/grounded-writing @cropland-spatiotemporal 写一份成都2020-2023耕地简报"></textarea>
-          <button id="send" type="submit">发送</button>
-        </form>
-      </main>
-
-      <!-- 右：workspace 产物 -->
-      <aside id="workspace">
-        <div class="bar"><span>工作区</span><button id="ws-refresh" title="刷新">⟳</button></div>
-        <ul id="file-tree"></ul>
-        <div id="viewer"></div>
-      </aside>
-    </div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

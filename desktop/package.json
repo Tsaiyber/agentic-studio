@@ -3,19 +3,26 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "comment": "scripts 用 node 直跑 vite/tsc，绕开 .bin shim —— 仓库路径含空格与 & 会让 cmd 的 .bin 垫片解析失败",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
-    "preview": "vite preview",
+    "dev": "node node_modules/vite/bin/vite.js",
+    "build": "node node_modules/typescript/bin/tsc && node node_modules/vite/bin/vite.js build",
+    "preview": "node node_modules/vite/bin/vite.js preview",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@copilotkit/react-core": "^1.61.0",
+    "@copilotkit/react-ui": "^1.61.0",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-opener": "^2",
-    "marked": "^18.0.5"
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^4.7.0",
     "typescript": "~5.6.2",
     "vite": "^6.0.3"
   }
