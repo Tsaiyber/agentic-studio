@@ -194,6 +194,20 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
         caps, plugins = resolve_units(skills_root)
         return {"capabilities": caps, "plugins": plugins}
 
+    @app.get("/skills")
+    def skills() -> dict:
+        """全部功能单位（能力 / 工作流 / 领域 plugin）+ 类别 + 描述，供 skill/plugin 管理面板。"""
+        from agentic_studio.core.unit import UnitKind
+        from agentic_studio.workflows.chat_runtime import build_unit_registry
+
+        reg = build_unit_registry(skills_root)
+        units = [
+            {"name": m.name, "kind": str(kind), "description": m.description}
+            for kind in (UnitKind.CAPABILITY, UnitKind.WORKFLOW, UnitKind.PLUGIN)
+            for m in reg.list(kind)
+        ]
+        return {"units": units}
+
     @app.get("/sessions")
     def sessions() -> dict:
         return {"sessions": list_sessions(base_dir)}

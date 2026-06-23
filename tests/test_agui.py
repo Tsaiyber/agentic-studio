@@ -51,6 +51,18 @@ def test_agui_streams_agui_events(tmp_path):
     assert "RUN_FINISHED" in body                              # agent_end → run finished
 
 
+def test_skills_lists_units_by_kind(tmp_path):
+    from fastapi.testclient import TestClient
+    client = TestClient(_app(tmp_path))
+    r = client.get("/skills")
+    assert r.status_code == 200
+    units = r.json()["units"]
+    names = {u["name"] for u in units}
+    assert "geoio" in names                                    # 内置能力在列
+    assert any(u["kind"] == "capability" for u in units)
+    assert all({"name", "kind", "description"} <= u.keys() for u in units)
+
+
 def test_agui_rejects_bad_thread_id(tmp_path):
     from fastapi.testclient import TestClient
     client = TestClient(_app(tmp_path))
