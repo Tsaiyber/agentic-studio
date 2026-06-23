@@ -37,3 +37,32 @@ def test_noop_delta_returns_equivalent_spec():
     spec = _spec(mounts={"/a": "/x"}, db_specs=[("d", "dsn")])
     out = apply_resource_delta(spec)
     assert out.mounts == spec.mounts and out.db_specs == spec.db_specs
+
+
+def test_reconfigure_session_rebuilds_with_delta(monkeypatch):
+    # 热重配编排：算新 spec → 关旧引擎 → build() 重建（build 用替身，不构造真引擎）
+    import agentic_studio.session.build as b
+
+    closed = {"n": 0}
+    built = {}
+
+    class _Old:
+        def close(self):
+            closed["n"] += 1
+
+    class _New:
+        session_id = "s"
+
+    def _fake_build(spec, *, skills_root, registry=None, extra_tools=None, system_prompt=None):
+        built["spec"] = spec
+        return _New()
+
+    monkeypatch.setattr(b, "build", _fake_build)
+    spec = _spec(mounts={"/a": "/x"})
+    new_spec, eng = b.reconfigure_session(
+        _Old(), spec, skills_root="/sk", add_mounts={"/b": "/y"}, remove_mounts=["/a"]
+    )
+    assert closed["n"] == 1                       # 旧引擎已关（释放旧池/挂载）
+    assert isinstance(eng, _New)                  # 返回新引擎
+    assert new_spec.mounts == {"/b": "/y"}        # delta 应用
+    assert built["spec"].mounts == {"/b": "/y"}   # 用新 spec 重建（续跑靠同 session_id）

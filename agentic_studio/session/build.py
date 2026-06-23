@@ -311,3 +311,31 @@ def build_chat_session(
     return build(
         spec, skills_root=skills_root, extra_tools=extra_tools, system_prompt=system_prompt
     )
+
+
+def reconfigure_session(
+    old_engine: SessionEngine,
+    spec: SessionSpec,
+    *,
+    skills_root: str,
+    registry: UnitRegistry | None = None,
+    extra_tools: Sequence[Any] | None = None,
+    system_prompt: str | None = None,
+    **delta: Any,
+) -> tuple[SessionSpec, SessionEngine]:
+    """对话中热加载/卸载资源：算新 spec → 关旧引擎 → `build()` 重建（同 session_id → 续线程不断）。
+
+    `**delta` 透传 `apply_resource_delta`（add_mounts/remove_mounts/add_db/remove_db/corpus_dir）。
+    返回 (新 spec, 新 engine)；调用方替换持有的 spec 与 engine。**勿在回合运行中途调用**——
+    须在回合之间（旧引擎空闲）热重配。
+    """
+    new_spec = apply_resource_delta(spec, **delta)
+    try:
+        old_engine.close()  # 关旧引擎：释放旧 DB 池/挂载（线程态已落 SqliteSaver，不丢）
+    except Exception:  # noqa: BLE001
+        pass
+    new_engine = build(
+        new_spec, skills_root=skills_root, registry=registry,
+        extra_tools=extra_tools, system_prompt=system_prompt,
+    )
+    return new_spec, new_engine
