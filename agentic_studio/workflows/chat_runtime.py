@@ -414,6 +414,16 @@ def make_metric_query_tools(
 # ───────────────────────── 统一功能注册表（harness.md §7）─────────────────────────
 
 
+def make_geoio_tools(skills_root, workspace, model_spec, closers, *, full_body=True, mounts=None):  # noqa: ANN001
+    """geoio capability 工厂：读 shapefile 的工具（pyogrio + shapely）。需 geo extra。
+
+    `mounts`（VFS 前缀→宿主路径）由 build_capability_tools 注入，供工具把 /loaded/… 解析到真实磁盘路径。
+    """
+    from agentic_studio.infra.geo import make_geo_tools
+
+    return make_geo_tools(mounts or {}, workspace)
+
+
 def build_default_unit_registry() -> UnitRegistry:
     """内置功能单位（harness.md §7）：capability 带工具工厂；workflow 先 manifest-only（经驱动器调）。
 
@@ -438,6 +448,15 @@ def build_default_unit_registry() -> UnitRegistry:
             tools=["db_indicators", "db_series", "db_compare", "db_coverage"],
         ),
         factory=make_metric_query_tools, origin="builtin",
+    )
+    reg.register(
+        UnitManifest(
+            name="geoio", kind=UnitKind.CAPABILITY,
+            execution_mode=ExecutionMode.AUTONOMOUS,  # 纯读取叶子，不产交付物
+            description="地理数据 I/O：读 shapefile(.shp) 几何与属性（pyogrio 高性能；需 geo extra）",
+            tools=["shapefile_info", "read_shapefile_sample"],
+        ),
+        factory=make_geoio_tools, origin="builtin",
     )
     # workflow（manifest-only：经驱动器/子图调用，不作为会话工具注入）
     reg.register(
@@ -519,12 +538,16 @@ def build_capability_tools(
     *,
     full_body: bool = True,
     registry: UnitRegistry | None = None,
+    mounts: dict[str, str] | None = None,
 ) -> tuple[list, list[Callable[[], None]]]:
     """runtime 工具 + 按列表注入的能力工具。返回 (tools, closers)——closers **传引用**给会话
     （能力工具运行中途登记新关闭器，如 plugin 首次取数建的连接）。
 
     挂载集 = capabilities：据此装配工具 **并** 决定 list_skills/launch_skill 可见性（决策 5）。
+    `mounts`（VFS 前缀→宿主路径）按需注入给声明了 `mounts` 形参的工厂（如 geoio 解析 /loaded/…）。
     """
+    import inspect
+
     reg = registry or DEFAULT_UNIT_REGISTRY
     closers: list[Callable[[], None]] = []
     cap_tools: list = []
@@ -534,7 +557,10 @@ def build_capability_tools(
         if cap not in reg or reg.get(cap).manifest.kind is not UnitKind.CAPABILITY:
             raise ValueError(f"未注册的能力：{cap}。已注册：{', '.join(avail)}")
         factory = reg.get(cap).factory
-        cap_tools += factory(skills_root, workspace, model_spec, closers, full_body=full_body)
+        kw: dict[str, Any] = {"full_body": full_body}
+        if mounts is not None and "mounts" in inspect.signature(factory).parameters:
+            kw["mounts"] = mounts
+        cap_tools += factory(skills_root, workspace, model_spec, closers, **kw)
         active.add(cap)
     tools = make_runtime_tools(skills_root, active) + cap_tools
     return tools, closers

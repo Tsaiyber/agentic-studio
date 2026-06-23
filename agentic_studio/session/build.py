@@ -260,7 +260,7 @@ def build(
     from agentic_studio.workflows.chat_runtime import build_capability_tools
 
     tools, closers = build_capability_tools(
-        skills_root, spec.workspace_root, spec.model, caps, full_body=False
+        skills_root, spec.workspace_root, spec.model, caps, full_body=False, mounts=spec.mounts
     )
     tool_list = list(tools) + list(extra_tools or [])  # 运行期工具（如 swarm spawn_agent）
     if spec.enable_web:

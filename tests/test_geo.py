@@ -33,3 +33,44 @@ def test_read_shapefile_features_and_geometry():
     assert feat["geometry"] is not None
     assert feat["geometry"].geom_type in ("Polygon", "MultiPolygon")  # shapely 几何
     assert isinstance(feat["properties"], dict) and feat["properties"]  # 有属性
+
+
+def test_resolve_vfs_path():
+    import os
+
+    from agentic_studio.infra.geo import resolve_vfs_path
+    mounts = {"/loaded/cjwh": os.path.join("D:", "heritage")}
+    got = resolve_vfs_path("/loaded/cjwh/sub/a.shp", mounts, os.path.join("D:", "ws"))
+    assert os.path.normpath(got) == os.path.normpath(os.path.join("D:", "heritage", "sub", "a.shp"))
+    miss = resolve_vfs_path("/notes.md", mounts, os.path.join("D:", "ws"))  # 不匹配→工作区
+    assert os.path.normpath(miss) == os.path.normpath(os.path.join("D:", "ws", "notes.md"))
+
+
+@_skip
+def test_geoio_tools_read_via_vfs_path():
+    import pytest
+    pytest.importorskip("langchain_core")
+    from agentic_studio.infra.geo import make_geo_tools
+
+    tools = {t.name: t for t in make_geo_tools({"/loaded/ne": str(_FIX.parent)}, "/ws")}
+    assert set(tools) == {"shapefile_info", "read_shapefile_sample"}
+    info = tools["shapefile_info"].invoke({"path": "/loaded/ne/naturalearth_lowres.shp"})
+    assert "要素" in info and "CRS" in info
+    sample = tools["read_shapefile_sample"].invoke(
+        {"path": "/loaded/ne/naturalearth_lowres.shp", "n": 2})
+    assert "Polygon" in sample
+
+
+def test_geoio_capability_registered_and_built():
+    import pytest
+    pytest.importorskip("langchain_core")
+    from agentic_studio.core.unit import UnitKind
+    from agentic_studio.workflows.chat_runtime import (
+        DEFAULT_UNIT_REGISTRY,
+        build_capability_tools,
+    )
+    assert DEFAULT_UNIT_REGISTRY.get("geoio").manifest.kind is UnitKind.CAPABILITY
+    tools, _closers = build_capability_tools(
+        "/sk", "/ws", "m", ["geoio"], full_body=False, mounts={"/loaded/x": "/host/x"})
+    names = {getattr(t, "name", "") for t in tools}
+    assert {"shapefile_info", "read_shapefile_sample"} <= names
