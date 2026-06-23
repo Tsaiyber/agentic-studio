@@ -210,6 +210,39 @@ class DeepAgentsSession:
             return
         yield emit(SessionEvent(type="agent_end"))
 
+    async def aprompt(self, message: str) -> Any:
+        """异步驱动一回合：工作线程跑同步 `prompt()`，事件经队列桥回 async 消费方（async 生成器）。
+
+        集中 server/swarm/fanout 各自手搓的"工作线程驱动同步引擎"绕行（§7 #8 症状）：
+        引擎仍同步、并发上限不变，但绕行收敛到一处、可测。`asyncio.run` 嵌套问题由此天然回避
+        （引擎在工作线程跑，不在调用方事件循环里）。
+        """
+        import asyncio
+        import threading
+
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue = asyncio.Queue()
+        done = object()
+
+        def worker() -> None:
+            try:
+                for ev in self.prompt(message):
+                    loop.call_soon_threadsafe(queue.put_nowait, ev)
+            except Exception as exc:  # noqa: BLE001 —— 转 error 事件，不吞、不崩
+                loop.call_soon_threadsafe(
+                    queue.put_nowait,
+                    SessionEvent(type="error", text=f"{type(exc).__name__}: {exc}"),
+                )
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, done)
+
+        threading.Thread(target=worker, daemon=True, name=f"aprompt-{self._sid}").start()
+        while True:
+            ev = await queue.get()
+            if ev is done:
+                return
+            yield ev
+
     def snapshot(self, path: str) -> None:
         # 工作区文件已在 DiskResource(root) 落盘；此处补打包会话线程态（checkpointer）。
         # v0.1：InMemorySaver 不跨进程；持久 checkpointer（如 sqlite）留待 §10 开放项。
