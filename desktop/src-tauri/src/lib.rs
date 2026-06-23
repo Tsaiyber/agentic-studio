@@ -16,30 +16,54 @@ fn engine_url() -> String {
     ENGINE_URL.to_string()
 }
 
-/// 拉起 Python 引擎。命令可经 env `AGENTIC_SERVE_CMD`（空格分隔）覆盖；
-/// 默认 `agentic-studio serve --port 8765`。spawn 失败不致命——前端轮询 /health 显示未连。
-fn spawn_sidecar() -> Option<Child> {
-    let raw = std::env::var("AGENTIC_SERVE_CMD")
-        .unwrap_or_else(|_| "agentic-studio serve --port 8765".to_string());
-    let parts: Vec<&str> = raw.split_whitespace().collect();
-    let (cmd, args) = parts.split_first()?;
-    let mut command = Command::new(cmd);
-    command.args(args);
+/// 配好通用参数（不弹黑窗）后 spawn；失败不致命——前端轮询 /health 显示未连。
+fn finish(mut command: Command, label: String) -> Option<Child> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW：不弹控制台黑窗
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     match command.spawn() {
         Ok(child) => {
-            eprintln!("[sidecar] spawned: {raw}");
+            eprintln!("[sidecar] spawned: {label}");
             Some(child)
         }
         Err(e) => {
-            eprintln!("[sidecar] spawn failed ({raw}): {e} —— 请确保 `agentic-studio serve` 可用或设 AGENTIC_SERVE_CMD");
+            eprintln!("[sidecar] spawn failed ({label}): {e}");
             None
         }
     }
+}
+
+/// 拉起 Python 引擎，按优先级：
+/// 1) env `AGENTIC_SERVE_CMD`（空格分隔）—— 开发覆盖；
+/// 2) 捆绑的引擎 exe（Tauri externalBin，置于主程序旁）—— 独立分发；
+/// 3) 回退 `agentic-studio serve --port 8765`（目标机装了 Python 包时）。
+fn spawn_sidecar() -> Option<Child> {
+    if let Ok(raw) = std::env::var("AGENTIC_SERVE_CMD") {
+        let parts: Vec<&str> = raw.split_whitespace().collect();
+        if let Some((cmd, args)) = parts.split_first() {
+            let mut command = Command::new(cmd);
+            command.args(args);
+            return finish(command, raw.clone());
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let name = if cfg!(windows) {
+                "agentic-studio-engine.exe"
+            } else {
+                "agentic-studio-engine"
+            };
+            let bundled = dir.join(name);
+            if bundled.exists() {
+                return finish(Command::new(&bundled), bundled.display().to_string());
+            }
+        }
+    }
+    let mut command = Command::new("agentic-studio");
+    command.args(["serve", "--port", "8765"]);
+    finish(command, "agentic-studio serve --port 8765".to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

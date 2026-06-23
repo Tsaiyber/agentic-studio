@@ -18,6 +18,7 @@ for pkg in (
     "langchain_anthropic", "langchain_openai",
     "mirage", "fastapi", "starlette", "uvicorn", "pydantic", "pydantic_core",
     "anthropic", "openai", "multipart",
+    "ag_ui",  # AG-UI 协议（/agui SSE 端点；ag_ui.core/encoder 动态用）
 ):
     try:
         d, b, h = collect_all(pkg)
