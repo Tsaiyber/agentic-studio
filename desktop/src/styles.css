@@ -63,3 +63,24 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); }
   margin-top: 18px; font-size: 11px; color: var(--muted);
   border-top: 1px dashed var(--line); padding-top: 10px; line-height: 1.5;
 }
+
+/* 右侧面板：workspace 文件树 + 产物预览 */
+.mini {
+  background: var(--line); color: var(--fg); border: none; border-radius: 5px;
+  font-size: 11px; padding: 1px 7px; cursor: pointer; margin-left: 6px;
+}
+.mini:hover { background: var(--accent); color: #fff; }
+.crumbs { font-size: 11px; color: var(--muted); margin: 6px 0 4px; word-break: break-all; }
+.tree { list-style: none; margin: 0; padding: 0; }
+.tree li {
+  padding: 4px 8px; border-radius: 6px; cursor: pointer; font-size: 13px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tree li:hover { background: rgba(255,255,255,0.05); }
+.tree li.dir { color: var(--accent); }
+.preview { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.preview pre {
+  white-space: pre-wrap; word-break: break-word; font-size: 12px; margin: 0;
+  max-height: 50vh; overflow: auto; color: var(--fg);
+}
+.preview img { max-width: 100%; border-radius: 6px; }
