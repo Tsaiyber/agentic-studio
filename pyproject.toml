@@ -18,7 +18,7 @@ dependencies = [
 # are imported ONLY under agentic_studio/infra/. core/ tools/ skills/ must not import them.
 [project.optional-dependencies]
 agent = [
-    "deepagents>=0.6.7,<0.7",  # pin: 0.7.0 移除 backend.ls_info（Mirage 仍用），见 §11.5 支线 F
+    "deepagents>=0.6.7,<0.7",  # 0.6.7=最新稳定（>0.7 仅 alpha 0.7.0a1）；0.7 移 ls_info，StudioBackend 已补 ls/als
     "langgraph",
     "langchain",
     "langchain-anthropic",

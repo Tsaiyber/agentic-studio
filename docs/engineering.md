@@ -128,7 +128,7 @@ desktop/                    Tauri 外壳与前端（开发中）
 
 - **Mirage 的全局 `open` monkeypatch（上游；residual 已收窄+回归测）**：调查发现 backend 文件 API（read/write/edit/ls）的 workspace 隔离**成立**——两并发 backend 同名路径互不串扰（`test_backend_isolation.py` 钉死）。故 swarm/桌面并发的实际隔离担忧在文件工具路径上不复现。residual 仅 narrow：原始 `builtins.open('/vfs')`（python-execute 直调）的全局 patch 路由在 Mirage 内部、非本仓库可改；缓解=写作会话 `allow_exec=False` 已关掉 execute。
 - **同步引擎驱动（可缓解部分已做，残留需 async-native 大改）**：`StudioBackend` 已用**常驻事件循环**替掉 Mirage 每调用 `asyncio.run`（修了 asyncpg 池跨循环失效，见 `mirage_backend.py` §2 加固）；`DeepAgentsSession.aprompt()` 把"工作线程驱动同步引擎"绕行**收敛到引擎一处**（async 生成器 + 队列桥，有测），消除 server/swarm/fanout 的重复手搓。残留：引擎 `prompt()` 仍同步 `.stream()`、并发上限不变——根治需引擎 async-native（连带 Mirage async 安全），是大件重构。
-- **deepagents 版本 pin（上游阻塞，已缓解）**：pin `>=0.6.7,<0.7`——0.7 移除 `backend.ls_info` 而 Mirage 仍依赖，故升级被**上游阻塞**、非未处理债；缓解 = `SessionEngine` Protocol 隔离边界（换 harness 不动 core/业务）。待 Mirage 适配或加 ls_info 兼容垫后方可解 pin。
+- **deepagents 版本 pin（已核实：pin 即最新稳定）**：实测（`uv pip install --dry-run 'deepagents>=0.7'`）——pin 之上**只有 `0.7.0a1` 预发布（alpha）**，无稳定 0.7+ 可升。故 `0.6.7` 即当前最新稳定、pin 正确不滞后；"升级"=采纳 alpha，不应在已验环境做。（0.7 另移除 `backend.ls_info`，StudioBackend 已补 `ls`/`als` 兼容垫，待 0.7 转正可平滑解 pin。）churn 的根本缓解 = `SessionEngine` Protocol 隔离边界（换 harness 不动 core/业务）。
 - **每个新能力的安全中介需手工构建**（§3.3）。
 - **核心假设的灵魂未验证**（architecture.md §6）：E3 已建证伪 apparatus + 跑了判断队列**机器侧**（确定性护栏）三领域 ablation（内容依赖）；但 **draft-first 对照与人评金标准未做**（前者需 plan-first 变体、后者需真人）——核心赌注最关键部分仍未测。
 - **swarm 涌现行为未端到端验证**：机制层单测充分，但“模型自主决定 spawn 以进行多 agent 协作”的完整 demo 尚未运行（结果不稳定、成本高）。
