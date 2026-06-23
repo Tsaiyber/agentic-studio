@@ -73,7 +73,7 @@
 - **D1 MCP-backed capability adapter**
   动机：与主流工具挂载标准 MCP 接轨，使外部生态的 MCP server 可无缝挂载（不止挂自写能力）。
   落点：新增一类 capability，其实现为 MCP client；包装为 `UnitManifest`(kind=capability) 挂入同一注册表。底层 LangGraph 与 Claude API 已支持 MCP connector。
-  依赖：无。状态：**适配层已建**（`infra/mcp_adapter.py`：`mcp_capability` / `register_mcp_capability` 把 tools_provider 包装成符合工厂约定的 capability 并挂入 UnitRegistry，与自写能力同表；2 单测）。仍待：live MCP client（langchain-mcp-adapters，async→sync 桥，需可选依赖 + server 验证）作为 tools_provider 接入。
+  依赖：无。状态：**已建（适配层 + live stdio 客户端）**。适配层 `mcp_adapter.py`（`mcp_capability`/`register_mcp_capability`）+ **live**：`infra/mcp_client.py` 最小**同步** stdio 客户端（JSON-RPC 握手 / tools.list / tools.call，零额外依赖，避开官方 async 客户端与同步引擎 #8 的冲突）+ `register_mcp_stdio` 注册为 capability（装配时连接、工具包装、关闭器随会话）。对真实 in-repo MCP server 跑协议 e2e，5 单测。仍待：HTTP/SSE transport（当前仅 stdio）。
 
 ### E. 学习与评测基础设施
 

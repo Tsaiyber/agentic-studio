@@ -55,7 +55,8 @@ desktop/                    Tauri 外壳与前端（开发中）
 | `providers/catalog.py` | 模型目录：model 到 {tier, auth_env, ctx} 的映射，按角色路由 | 本次新增 |
 | `trajectory.py` | 决策轨迹记录器：消费 SessionEvent 聚合落 JSONL（roadmap E1，接入 `DeepAgentsSession.prompt` 旁路） | 本次新增 |
 | `memory.py` | 分层记忆门面 `Memory`：工作(VFS)/短期(history_fn)/长期(searcher) 统一读写（roadmap F2） | 本次新增 |
-| `mcp_adapter.py` | MCP-backed capability 适配层：把 MCP tools_provider 包装成 capability 挂入注册表（roadmap D1；live client 待接） | 本次新增 |
+| `mcp_adapter.py` | MCP-backed capability 适配层：把 MCP tools_provider 包装成 capability 挂入注册表；`register_mcp_stdio` 注册 stdio server（roadmap D1） | 本次新增 |
+| `mcp_client.py` | 最小**同步** MCP stdio 客户端（JSON-RPC 握手/tools.list/tools.call）+ `mcp_stdio_tools` 包装 langchain 工具（roadmap D1 live；避 async/#8 冲突） | 本次新增 |
 
 ## 3. 子系统实现位置
 

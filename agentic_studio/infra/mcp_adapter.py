@@ -57,3 +57,46 @@ def register_mcp_capability(
     )
     registry.register(manifest, factory, origin="mcp", override=override)
     return manifest
+
+
+def mcp_stdio_capability(
+    name: str,
+    command: str,
+    args: list[str] | None = None,
+    *,
+    description: str = "",
+    env: dict | None = None,
+) -> tuple[UnitManifest, Callable[..., list[Any]]]:
+    """把一个 **stdio MCP server** 包装成 capability：装配时连接、取工具，关闭器登记进会话 closers。
+
+    用最小同步 MCP 客户端（`infra/mcp_client`），避开官方 async 客户端与同步引擎的冲突（§7 #8）。
+    """
+    manifest = UnitManifest(
+        name=name, kind=UnitKind.CAPABILITY,
+        description=description or f"MCP(stdio) 能力 {name}",
+    )
+
+    def factory(skills_root, workspace, model_spec, closers, *, full_body=True):  # noqa: ANN001
+        from agentic_studio.infra.mcp_client import mcp_stdio_tools
+
+        tools, closer = mcp_stdio_tools(command, args, env=env)
+        closers.append(closer)  # 子进程关闭随会话 close
+        return tools
+
+    return manifest, factory
+
+
+def register_mcp_stdio(
+    registry: UnitRegistry,
+    name: str,
+    command: str,
+    args: list[str] | None = None,
+    *,
+    description: str = "",
+    env: dict | None = None,
+    override: bool = False,
+) -> UnitManifest:
+    """注册一个 stdio MCP server 为 capability（origin='mcp'）；build() 即可挂载、关闭随会话。"""
+    manifest, factory = mcp_stdio_capability(name, command, args, description=description, env=env)
+    registry.register(manifest, factory, origin="mcp", override=override)
+    return manifest
