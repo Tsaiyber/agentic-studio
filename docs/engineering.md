@@ -125,8 +125,8 @@ desktop/                    Tauri 外壳与前端（开发中）
 
 ## 7. 已知限制与技术债
 
-- **Mirage 的 monkeypatch `open`**：为全局 patch，曾导致 `python open('/db/..')` 在子进程中失败；在并发的桌面与 swarm 场景下风险最高。
-- **同步引擎加内部 asyncio.run**：导致 server WS、swarm、研究 fanout 均需在工作线程中驱动，限制了并发模型的上限。
+- **Mirage 的全局 `open` monkeypatch（上游，非本仓库可改）**：patch 在 Mirage 内部，在并发桌面/swarm 下风险最高（同名路径跨 workspace 可能混淆）。架构缓解=会话隔离（每会话独立 Workspace/VFS），单机单用户下未见实际故障；根治需 Mirage 改 workspace-scoped 或换 VFS（大件、上游）。
+- **同步引擎驱动（可缓解部分已做，残留需 async-native 大改）**：`StudioBackend` 已用**常驻事件循环**替掉 Mirage 每调用 `asyncio.run`（修了 asyncpg 池跨循环失效，见 `mirage_backend.py` §2 加固）。残留：引擎 `prompt()` 仍同步 `.stream()`，故 server WS / swarm / fanout 仍需工作线程驱动——根治需引擎 async-native（连带 Mirage async 安全），是大件重构。
 - **deepagents 版本 pin（上游阻塞，已缓解）**：pin `>=0.6.7,<0.7`——0.7 移除 `backend.ls_info` 而 Mirage 仍依赖，故升级被**上游阻塞**、非未处理债；缓解 = `SessionEngine` Protocol 隔离边界（换 harness 不动 core/业务）。待 Mirage 适配或加 ls_info 兼容垫后方可解 pin。
 - **每个新能力的安全中介需手工构建**（§3.3）。
 - **核心假设的灵魂未验证**（architecture.md §6）：E3 已建证伪 apparatus + 跑了判断队列**机器侧**（确定性护栏）三领域 ablation（内容依赖）；但 **draft-first 对照与人评金标准未做**（前者需 plan-first 变体、后者需真人）——核心赌注最关键部分仍未测。
