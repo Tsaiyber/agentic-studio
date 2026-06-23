@@ -37,7 +37,7 @@
 - **A3 运行期动态编排多个 plugin**
   动机：一个 workflow 由多个领域 plugin 组成（如空间数据分析）。
   落点：workflow 在运行期发现并组织多个 plugin，替代装配期固定 `composes` 的单 plugin 模式。
-  依赖：A2。状态：待设计。
+  依赖：A2。状态：**运行期多 plugin 基础设施已建**（capability 工具按名解析 plugin：`gw_generate(plugin=…)`/`db_*(plugin=…)`；`chat_runtime._pset` 懒建+缓存+登记会话级关闭——多 plugin 可并存一会话、资源各自隔离按需建/关）。仍待：**跨 plugin 组合**（一个产物同时取自多个 plugin），依赖 A2 plugin↔workflow 绑定。
 
 ### B. workflow 骨架
 
@@ -104,7 +104,7 @@
 - **F1 build(SessionSpec) 全装配**
   动机：完整的声明式装配与续跑（platform.md §10）。
   落点：组合递归并入、资源懒建、续跑全接线。
-  依赖：无。状态：**主路径已建**（`session/build.py::build(spec)`：`resolve_units` 展开 composes、按最严执行档分派、scripted→NotImplementedError、闸1/闸3 应用；`build_chat_session` 收敛为薄封装；db 资源校验（dsn_env 在 env/db_specs，装配期报错）+ guarded 禁运行期工具；单测 + no-LLM 构造 smoke，99 测全过）。仍待：非 db 资源校验、组合的多 plugin 运行期编排（A3）、续跑全接线。
+  依赖：无。状态：**主路径已建**（`session/build.py::build(spec)`：`resolve_units` 展开 composes、按最严执行档分派、scripted→NotImplementedError、闸1/闸3 应用；`build_chat_session` 收敛为薄封装；db 资源校验（dsn_env 在 env/db_specs，装配期报错）+ guarded 禁运行期工具；单测 + no-LLM 构造 smoke，108 测全过）。仍待：非 db 资源校验、跨 plugin 组合（A3，依赖 A2）、续跑全接线（引擎 SqliteSaver + swarm snapshot/restore 已工作；残留=server resume 端点 + build 续跑测）。
 
 - **F2 分层记忆统一接口**
   动机：短期 / 工作 / 长期三层记忆当前各自为政（platform.md §9）。
