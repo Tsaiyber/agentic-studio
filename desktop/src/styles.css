@@ -5,13 +5,14 @@
    --line = 识别性彩色边框（细）；--line-2 = 密集处的安静分隔；--radius = 0（直角）
    ─────────────────────────────────────────────────────────────── */
 :root {
-  --bg: #050705;
-  --panel: #0a0d0a;
-  --panel-2: #101410;
-  --line: #1d4a2b;
-  --line-2: #14271a;
-  --fg: #cdead5;
-  --muted: #5f7d68;
+  /* 背景纯黑、字纯白中性；彩色只在边框线 --line/--line-2 与 logo/accent */
+  --bg: #000000;
+  --panel: #0a0a0a;
+  --panel-2: #151515;
+  --line: #1f9a52;
+  --line-2: #14512f;
+  --fg: #e8e8e8;
+  --muted: #888888;
   --accent: #2ee06a;
   --accent-fg: #04140b;
   --ok: #2ee06a;
@@ -25,18 +26,19 @@
   -webkit-font-smoothing: antialiased;
 }
 [data-theme="light"] {
+  /* 背景纯白、字纯黑中性；彩色只在边框线与 logo/accent */
   --bg: #ffffff;
   --panel: #ffffff;
-  --panel-2: #fbf5f5;
-  --line: #cf3a44;
-  --line-2: #ecccce;
-  --fg: #1a1212;
-  --muted: #98706f;
-  --accent: #b3122a;
+  --panel-2: #f6f6f6;
+  --line: #d23b45;
+  --line-2: #eebcbe;
+  --fg: #161616;
+  --muted: #777777;
+  --accent: #c0182b;
   --accent-fg: #ffffff;
   --ok: #1a7f37;
-  --err: #b3122a;
-  --scrim: rgba(40, 10, 12, 0.32);
+  --err: #c0182b;
+  --scrim: rgba(0, 0, 0, 0.28);
   --font: Georgia, "Songti SC", SimSun, "Times New Roman", serif;
   font-size: 14px;
 }
@@ -93,13 +95,13 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
   font-size: 13px; padding: 3px 8px; cursor: pointer; transition: all 0.1s ease;
 }
 .mini:hover { background: var(--panel-2); color: var(--fg); border-color: var(--line); }
-.mini.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.mini.on { background: var(--panel-2); color: var(--fg); border-color: var(--accent); }
 .mini:disabled { opacity: 0.4; cursor: default; }
 .btn {
   background: transparent; color: var(--fg); border: 1px solid var(--line);
   padding: 8px 12px; cursor: pointer; font-size: 13px; font-family: var(--font); transition: all 0.1s;
 }
-.btn:hover { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.btn:hover { background: var(--panel-2); border-color: var(--accent); }
 
 /* ── tree（会话 / 文件）── */
 .tree { list-style: none; margin: 0; padding: 0; }
@@ -109,7 +111,7 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 }
 .tree li:hover { background: var(--panel-2); border-color: var(--line-2); }
 .tree li.active { background: var(--panel-2); border-left: 2px solid var(--accent); color: var(--fg); font-weight: 600; }
-.tree li.dir { color: var(--accent); }
+.tree li.dir { color: var(--fg); }
 .crumbs { font-size: 11px; color: var(--muted); margin: 8px 2px 6px; word-break: break-all; }
 
 /* ── 中栏：CopilotChat 自带样式（react-core/v2 + .dark 跟随主题；其内部观感后续单独对齐）── */
