@@ -1,0 +1,71 @@
+# 桌面 UI 构建计划（planning）
+
+> [ui-design.md](ui-design.md) 定"做什么"（交互设计 + 协议判断）；本文定"怎么做、什么顺序"——
+> 把设计拆成可执行阶段，每阶段列**任务 / 改动文件 / 验收 / 依赖**。
+> 已实现底座见 [ui-plan.md](ui-plan.md)（Phase A–D：壳/会话/数据面板/设置/@文件/权限闸/打包）。
+
+**状态**：☑ 已做 · ◐ 进行中 · ☐ 待做
+**美术调性已定**：直角 · 极细边框 · 极简；暗=黑底绿线等宽 / 亮=白底红线衬线（见 ui-design §1b）。
+**前后端约定**：纯前端任务标 `[FE]`；需引擎出 AG-UI 事件的标 `[BE]`。dev 用 `npm run dev`(HMR)；提交前 `node node_modules/typescript/bin/tsc -b && node node_modules/vite/bin/vite.js build` 过一遍；只在 `feat/desktop-app` 提交。
+
+---
+
+## P0 — 美术调性落地
+| | 任务 | 文件 | 验收 |
+|---|---|---|---|
+| ☑ | styles.css 重铸：双调性 token、直角、细线、字体随主题 | `desktop/src/styles.css` | dark/light 切换两种气质；全直角；边框细 |
+| ☐ | **中栏 CopilotChat 对齐**：覆写 `--cpk-*`（radius→0、accent/bg/line 跟我们 token），让聊天也直角·细线·同色 `[FE]` | 新 `desktop/src/copilot-theme.css` + ChatPane 引入 | 中栏不再圆角/异色，与 chrome 一致 |
+
+> 先查 `@copilotkit/react-core/v2/styles.css` 里的 `--cpk-*` 变量名，再针对性覆写。
+
+## P1 — 数据/产物面板：卡片 → 全窗 overlay（ui-design §4，用户点名）
+| | 任务 | 文件 | 验收 |
+|---|---|---|---|
+| ☐ | tree → **产物卡网格**（类型图标+名+大小） `[FE]` | `desktop/src/DataPanel.tsx` | 产物以卡片列出 |
+| ☐ | 点卡 → **全窗 overlay** 放大占满；类型化渲染(md/plot/表/图/text)；Esc/✕ 关 `[FE]` | DataPanel + styles(`.card-grid/.card/.viewer-overlay`) | 点卡铺满全窗；各类型都能看；Esc 关 |
+| ☐ | （进阶）Tauri 多窗 pop-out 独立窗 `[FE]` | src-tauri + DataPanel | 可弹独立窗贴着看 |
+
+依赖：无（用现有 `/files`、`/raw`）。**最快见效、无后端依赖——建议先做。**
+
+## P2 — composer 全套（ui-design §3）
+| | 任务 | 文件 | 验收 |
+|---|---|---|---|
+| ☐ | `@` 文件提及（列工作区文件→插入引用） `[FE]` | ChatPane / 新 mention 组件 | 输入 @ 弹文件列表、选中插入 |
+| ☐ | `/` 命令 + skill 选择器（列 /skills→插入） `[FE]` | ChatPane / 新 slash 组件 | 输入 / 弹技能、选中插入 |
+| ☐ | 附件拖拽（图片/PDF） `[FE]`（后端已有 multipart 上传） | ChatPane | 拖入文件→带进消息 |
+
+依赖：评估 `CopilotChatInput` 的 slot（toolsMenu 已用）能否插这些；不够则自定义 input slot。数据用现有 `/files`、`/skills`。
+
+## P3 — 富工具渲染（ui-design §3）
+| | 任务 | 文件 | 验收 |
+|---|---|---|---|
+| ☐ | tool-card 框架：每类 tool call 卡片化 `[FE]` | `desktop/src/toolRenderers.tsx` | 工具调用可读、分类清晰 |
+| ☐ | 文件读取(行号+Shiki 高亮)、编辑(inline diff)、bash(ANSI)、搜索结果、任务清单 `[FE]` | toolRenderers + 引入 shiki | 各类型各自渲染 |
+| ☐ | （按需）后端补 `tool_end` 数据(如 edit 的 old/new) `[BE]` | `infra/deepagents_engine.py`、`server/app.py` | 渲染所需字段齐 |
+
+依赖：工具事件已走 AG-UI(tool_start/args/end)；diff 需 edit 工具 args 里的 old/new。
+
+## P4 — sub-agent 卡 + 内联权限/提问（ui-design §3，接 swarm + ApprovalGate）
+| | 任务 | 文件 | 验收 |
+|---|---|---|---|
+| ☐ | **引擎出 sub-agent 活动事件**（swarm spawn/子任务→AG-UI 事件） `[BE]` | swarm runtime + `server/app.py` /agui 映射 | 子 agent 活动可被前端收到 |
+| ☐ | sub-agent 卡（活动卡、可折叠子会话） `[FE]` | 新 `SubAgentCard.tsx` | swarm 任务前端可见 |
+| ☐ | **内联权限**：ApprovalGate→AG-UI HITL 事件 + 前端 approve/deny(once/always) `[BE]+[FE]` | ApprovalGate + /agui + 新 Permission 组件 | 权限请求内联批/拒、回传生效 |
+| ☐ | 交互提问 radio/checkbox/text（Elicitation/HITL） `[BE]+[FE]` | /agui + 新 Question 组件 | agent 提问可答、回传 |
+
+依赖：**最重**——需后端把 swarm 活动 + ApprovalGate + 提问暴露成 AG-UI 事件（HITL）。建议放后。
+
+## P5 — 命令面板 + 设置细化 + 状态（规模化时）
+| | 任务 | 文件 | 验收 |
+|---|---|---|---|
+| ☐ | `⌘K` 命令面板(cmdk)：搜会话/切换/命令 `[FE]` | 新 `CommandPalette.tsx`（引 cmdk） | ⌘K 唤出、可搜可执行 |
+| ☐ | 设置抽屉 → 两栏(菜单+详情) `[FE]` | `SettingsDrawer.tsx` | 设置分组清晰 |
+| ☐ | 状态迁 Jotai（面板/会话多起来再做） `[FE]` | 新 `atoms/` | 状态切片可维护 |
+
+## 横切决策
+- **shadcn/Tailwind**：不强制全量迁移。当前手搓 CSS + 直角细线已达观感；shadcn 的价值在复杂组件复用（Dialog/Popover/Command/Switch）。**P5 引 cmdk（本就独立）**，其余按需单点引入，不重写已成的 chrome。
+- **生成式 UI 协议（A2UI/MCP-UI）**：暂不做（ui-design §7），留触发式升级。
+
+## 建议执行顺序
+**P0剩(CopilotChat对齐) → P1(卡片overlay) → P2(composer) → P3(富工具) → P4(sub-agent/权限，含后端) → P5。**
+P1 无后端依赖、用户点名，**优先**。
