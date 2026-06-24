@@ -14,9 +14,9 @@
 | | 任务 | 文件 | 验收 |
 |---|---|---|---|
 | ☑ | styles.css 重铸：双调性 token、直角、细线、字体随主题 | `desktop/src/styles.css` | dark/light 切换两种气质；全直角；边框细 |
-| ☐ | **中栏 CopilotChat 对齐**：覆写 `--cpk-*`（radius→0、accent/bg/line 跟我们 token），让聊天也直角·细线·同色 `[FE]` | 新 `desktop/src/copilot-theme.css` + ChatPane 引入 | 中栏不再圆角/异色，与 chrome 一致 |
+| ☑ | **中栏 CopilotChat 对齐**：覆写其 shadcn 语义变量(radius→0、border/input/ring→--line、面/字→我们 token、font→我们字体)，映射到随主题切换的 token `[FE]` | `desktop/src/copilot-theme.css` + ChatPane 引入 | 中栏直角·彩色细边框·黑白面字，与 chrome 一致 |
 
-> 先查 `@copilotkit/react-core/v2/styles.css` 里的 `--cpk-*` 变量名，再针对性覆写。
+> 实现：CopilotKit v2 在 `[data-copilotkit]`(明) / `.dark [data-copilotkit]`(暗) 下定义 shadcn 语义变量；`copilot-theme.css` 用同特异性选择器 + 后引入覆写，值引我们的 `--bg/--fg/--panel/--line/--font` 故暗/亮自动跟随。
 
 ## P1 — 数据/产物面板：卡片 → 全窗 overlay（ui-design §4，用户点名）
 | | 任务 | 文件 | 验收 |

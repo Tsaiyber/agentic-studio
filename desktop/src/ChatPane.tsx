@@ -1,6 +1,7 @@
 import { HttpAgent } from "@ag-ui/client";
 import { CopilotChat, CopilotKitProvider } from "@copilotkit/react-core/v2";
 import "@copilotkit/react-core/v2/styles.css";
+import "./copilot-theme.css"; // 在 cpk 样式之后引入，覆写其语义变量对齐本应用调性
 import { useEffect, useMemo, useState } from "react";
 
 import { Resources } from "./Resources";

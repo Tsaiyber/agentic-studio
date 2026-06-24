@@ -17,12 +17,12 @@
 - 图标按钮层级（UX 规则、与调性无关、保留）：一组**至多一个**主色，其余 `muted hover:fg` 让位；危险操作不常驻红、靠确认弹窗。
 - CopilotChat 保留（自带样式，套 `.dark` 跟随主题）。
 
-**(b) 美术调性（外观，**待定**——用户不喜欢 Cherry 的中性极简风）**：
+**(b) 美术调性（已定 2026-06-25，用户确认"喜欢"）**：直角 · 极细边框 · 极简；**彩色只出现在「边框线」与「标题 logo / focus·active 描边」**，背景与正文一律纯黑白中性（黑就是黑、白就是白，字也黑白）。
+- **暗 = 黑客帝国/雷蛇**：纯黑底(#000) · 绿细边框/logo · 等宽字(mono)。
+- **亮 = 编辑感**：纯白底 · 红细边框/logo · 衬线字(serif)。
+- dark/light 开关 = 两种气质切换；active/hover 用**彩色描边**而非彩色填充。
+- 已落地：`desktop/src/styles.css`(chrome) + `desktop/src/copilot-theme.css`(CopilotChat 对齐)。
 - **不**采 Cherry 的 neutral-first / "iA Writer 味"。
-- 调性（主色/对比/密度/圆角/字体/质感）**由用户偏好或参考定**：可指一个你喜欢的 app/产品观感（如 Linear / Codex 桌面 / 某配色），我据此填 token 值 + 主题。
-- 待定期间用一套**中性占位主题**（能跑、不难看），观感等你给方向再填值。
-
-> 工程底座先铺（token + shadcn），美术调性等你给参考再填——两者解耦。
 
 ## 2. 布局 / IA（Palot + Codex + Cherry 综合）
 
