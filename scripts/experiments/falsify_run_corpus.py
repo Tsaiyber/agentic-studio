@@ -32,8 +32,8 @@ from agentic_studio.infra.research.search import CorpusSearcher  # noqa: E402
 from agentic_studio.infra.research.verify import Verifier  # noqa: E402
 from agentic_studio.infra.writing import write_section  # noqa: E402
 
-CARDS = "E:/WorkSpace/堰塞湖专著/洪水预测篇/index/cards.json"
-ABSTRACTS = "E:/WorkSpace/堰塞湖专著/洪水预测篇/index/abstracts.json"
+CARDS = "E:/WorkSpace/堰塞湖基金-专著/洪水预测篇/index/cards.json"
+ABSTRACTS = "E:/WorkSpace/堰塞湖基金-专著/洪水预测篇/index/abstracts.json"
 CACHE = ".cache/embed/research_corpus.npz"
 MODEL = "deepseek:deepseek-chat"
 
