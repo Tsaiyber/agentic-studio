@@ -203,6 +203,14 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 }
 .modal-head { display: flex; align-items: center; justify-content: space-between; font-weight: 700; margin-bottom: 12px; }
 
+/* ── ⌘K 命令面板（P5）── */
+.cmdk { width: 520px; max-width: 92vw; align-self: start; margin-top: 12vh; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 16px 50px var(--scrim); }
+.cmdk-input { width: 100%; background: var(--bg); color: var(--fg); font-family: var(--font); border: 0; border-bottom: 1px solid var(--line); padding: 12px 14px; font-size: 14px; outline: none; }
+.cmdk-list { list-style: none; margin: 0; padding: 4px; max-height: 50vh; overflow: auto; }
+.cmdk-list li { padding: 8px 11px; font-size: 13px; cursor: pointer; border: 1px solid transparent; }
+.cmdk-list li.sel { background: var(--panel-2); border-color: var(--accent); }
+.cmdk-list li.dim { cursor: default; }
+
 /* ── 设置抽屉 ── */
 .drawer-scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 10; }
 .drawer {

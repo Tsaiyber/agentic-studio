@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { ChatPane } from "./ChatPane";
+import { type Cmd, CommandPalette } from "./CommandPalette";
 import { DataPanel } from "./DataPanel";
 import { SessionList } from "./SessionList";
 import { SettingsDrawer } from "./SettingsDrawer";
-import { applyTheme, getTheme } from "./theme";
+import { applyTheme, getTheme, toggleTheme } from "./theme";
 
 const ENGINE = "http://127.0.0.1:8765";
 
@@ -14,10 +15,46 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   useEffect(() => {
     applyTheme(getTheme());
   }, []);
+
+  // ⌘K / Ctrl+K 唤起命令面板
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const newSession = () => {
+    const id = crypto.randomUUID().slice(0, 8);
+    fetch(`${ENGINE}/sessions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: id, title: "新会话" }),
+    }).finally(() => {
+      setActive(id);
+      setTitle("新会话");
+    });
+  };
+
+  const commands = useMemo<Cmd[]>(
+    () => [
+      { id: "new", label: "＋ 新建会话", run: newSession },
+      { id: "theme", label: "切换 明/暗 主题", run: () => applyTheme(toggleTheme()) },
+      { id: "left", label: "开/关 会话栏", run: () => setLeftOpen((v) => !v) },
+      { id: "right", label: "开/关 数据面板", run: () => setRightOpen((v) => !v) },
+      { id: "settings", label: "打开设置", run: () => setSettingsOpen(true) },
+    ],
+    [],
+  );
 
   // bootstrap：选第一个会话；没有就建一个主会话。
   useEffect(() => {
@@ -68,6 +105,9 @@ export default function App() {
         >
           ▦
         </button>
+        <button className="mini" onClick={() => setPaletteOpen(true)} title="命令面板 (⌘K)">
+          ⌘K
+        </button>
         <button className="mini gear" onClick={() => setSettingsOpen(true)} title="设置">
           ⚙️
         </button>
@@ -98,6 +138,16 @@ export default function App() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         sessionId={active}
+      />
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        actions={commands}
+        onSelectSession={(id, t) => {
+          setActive(id);
+          setTitle(t);
+        }}
       />
     </div>
   );

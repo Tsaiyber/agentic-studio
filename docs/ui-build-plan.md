@@ -58,9 +58,9 @@
 ## P5 — 命令面板 + 设置细化 + 状态（规模化时）
 | | 任务 | 文件 | 验收 |
 |---|---|---|---|
-| ☐ | `⌘K` 命令面板(cmdk)：搜会话/切换/命令 `[FE]` | 新 `CommandPalette.tsx`（引 cmdk） | ⌘K 唤出、可搜可执行 |
-| ☐ | 设置抽屉 → 两栏(菜单+详情) `[FE]` | `SettingsDrawer.tsx` | 设置分组清晰 |
-| ☐ | 状态迁 Jotai（面板/会话多起来再做） `[FE]` | 新 `atoms/` | 状态切片可维护 |
+| ☑ | `⌘K` 命令面板：搜会话/切换/命令(新建/主题/开关面板/设置) `[FE]` | `CommandPalette.tsx`(手搓·不引 cmdk) + App 接 ⌘K 监听/按钮 | ⌘K 唤出、搜索 + 方向键 + Enter/Esc |
+| ◐ | （精修·deferred）设置抽屉 → 两栏(菜单+详情) `[FE]` | `SettingsDrawer.tsx` | 当前单栏分组够用，规模化再两栏 |
+| ◐ | （deferred）状态迁 Jotai（面板/会话多起来再做） `[FE]` | 新 `atoms/` | 现 React state 够用 |
 
 ## 横切决策
 - **shadcn/Tailwind**：不强制全量迁移。当前手搓 CSS + 直角细线已达观感；shadcn 的价值在复杂组件复用（Dialog/Popover/Command/Switch）。**P5 引 cmdk（本就独立）**，其余按需单点引入，不重写已成的 chrome。
