@@ -114,7 +114,34 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .tree li.dir { color: var(--fg); }
 .crumbs { font-size: 11px; color: var(--muted); margin: 8px 2px 6px; word-break: break-all; }
 
-/* ── 中栏：CopilotChat 自带样式（react-core/v2 + .dark 跟随主题；其内部观感后续单独对齐）── */
+/* ── 产物卡网格（P1）── */
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; margin-top: 4px; }
+.card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
+  padding: 10px; background: var(--panel); border: 1px solid var(--line-2);
+  color: var(--fg); font-family: var(--font); text-align: left; cursor: pointer;
+  transition: all 0.1s; min-width: 0;
+}
+.card:hover { border-color: var(--accent); background: var(--panel-2); }
+.card.dir { border-style: dashed; }
+.card-icon { font-size: 10px; color: var(--muted); letter-spacing: 0.04em; }
+.card-name { font-size: 12px; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-meta { font-size: 10px; color: var(--muted); }
+
+/* ── 点卡 → 全窗 overlay（P1）── */
+.viewer-overlay { position: fixed; inset: 0; z-index: 30; background: var(--bg); display: flex; flex-direction: column; }
+.viewer-overlay-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  height: 44px; padding: 0 14px; border-bottom: 1px solid var(--line); flex-shrink: 0;
+}
+.vo-title { font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer-overlay-body { flex: 1; min-height: 0; overflow: auto; padding: 20px 24px; }
+.viewer-overlay-body .md, .viewer-overlay-body .dt { max-height: none; }
+.viewer-overlay-body .md { font-size: 14px; max-width: 900px; margin: 0 auto; }
+.viewer-overlay-body pre { white-space: pre-wrap; word-break: break-word; font-size: 13px; margin: 0; }
+.viewer-overlay-body .img-view { max-width: 100%; }
+
+/* ── 中栏：CopilotChat 自带样式（react-core/v2 + .dark 跟随主题；对齐见 copilot-theme.css）── */
 
 /* ── 预览 / 查看器 ── */
 .preview { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }

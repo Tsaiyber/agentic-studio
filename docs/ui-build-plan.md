@@ -21,9 +21,9 @@
 ## P1 — 数据/产物面板：卡片 → 全窗 overlay（ui-design §4，用户点名）
 | | 任务 | 文件 | 验收 |
 |---|---|---|---|
-| ☐ | tree → **产物卡网格**（类型图标+名+大小） `[FE]` | `desktop/src/DataPanel.tsx` | 产物以卡片列出 |
-| ☐ | 点卡 → **全窗 overlay** 放大占满；类型化渲染(md/plot/表/图/text)；Esc/✕ 关 `[FE]` | DataPanel + styles(`.card-grid/.card/.viewer-overlay`) | 点卡铺满全窗；各类型都能看；Esc 关 |
-| ☐ | （进阶）Tauri 多窗 pop-out 独立窗 `[FE]` | src-tauri + DataPanel | 可弹独立窗贴着看 |
+| ☑ | tree → **产物卡网格**（类型图标+名+大小） `[FE]` | `desktop/src/DataPanel.tsx` | 产物以卡片列出 |
+| ☑ | 点卡 → **全窗 overlay** 放大占满；类型化渲染(md/plot/表/图/text)；Esc/✕ 关 `[FE]` | DataPanel + styles(`.card-grid/.card/.viewer-overlay`) | 点卡铺满全窗；各类型都能看；Esc 关 |
+| ☐ | （进阶·deferred）Tauri 多窗 pop-out 独立窗 `[FE]` | src-tauri + DataPanel | 可弹独立窗贴着看 |
 
 依赖：无（用现有 `/files`、`/raw`）。**最快见效、无后端依赖——建议先做。**
 

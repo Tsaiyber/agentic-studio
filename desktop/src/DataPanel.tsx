@@ -18,7 +18,7 @@ type FilesResp =
   | { type: "missing" };
 
 type Kind = "md" | "csv" | "image" | "json" | "text";
-interface Preview {
+interface Opened {
   name: string;
   kind: Kind;
   body: string;
@@ -31,6 +31,11 @@ const kindOf = (name: string): Kind => {
   if (/\.(png|jpe?g|gif|webp)$/.test(n)) return "image";
   if (n.endsWith(".json")) return "json";
   return "text";
+};
+const iconOf = (e: Entry): string => {
+  if (e.dir) return "[dir]";
+  const k = kindOf(e.name);
+  return k === "image" ? "[img]" : k === "md" ? "[md]" : k === "csv" ? "[csv]" : k === "json" ? "[json]" : "[txt]";
 };
 
 // .json：若是 Plotly 图规格（含 data 数组）→ 渲染图；否则美化 JSON。
@@ -45,10 +50,7 @@ function JsonView({ text }: { text: string }) {
 }
 
 function CsvTable({ csv }: { csv: string }) {
-  const rows = csv
-    .trim()
-    .split(/\r?\n/)
-    .map((l) => l.split(","));
+  const rows = csv.trim().split(/\r?\n/).map((l) => l.split(","));
   if (!rows.length) return null;
   const [head, ...body] = rows;
   return (
@@ -65,11 +67,25 @@ function CsvTable({ csv }: { csv: string }) {
   );
 }
 
+// 点卡放大 → 全窗 overlay 里的类型化查看器
+function Viewer({ kind, body, name }: Opened) {
+  if (kind === "image") return <img className="img-view" src={body} alt={name} />;
+  if (kind === "md")
+    return (
+      <div className="md">
+        <Markdown remarkPlugins={[remarkGfm]}>{body}</Markdown>
+      </div>
+    );
+  if (kind === "csv") return <CsvTable csv={body} />;
+  if (kind === "json") return <JsonView text={body} />;
+  return <pre>{body}</pre>;
+}
+
 export function DataPanel({ sessionId }: { sessionId: string }) {
   const [cwd, setCwd] = useState("");
   const [entries, setEntries] = useState<Entry[]>([]);
   const [missing, setMissing] = useState(false);
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [opened, setOpened] = useState<Opened | null>(null); // 点卡放大 → 全窗 overlay
 
   const loadDir = useCallback(
     (path: string) => {
@@ -91,11 +107,21 @@ export function DataPanel({ sessionId }: { sessionId: string }) {
   );
 
   useEffect(() => {
-    setPreview(null);
+    setOpened(null);
     loadDir("");
   }, [loadDir]);
 
-  const open = (e: Entry) => {
+  // Esc 关 overlay
+  useEffect(() => {
+    if (!opened) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpened(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [opened]);
+
+  const openEntry = (e: Entry) => {
     const full = cwd ? `${cwd}/${e.name}` : e.name;
     if (e.dir) {
       loadDir(full);
@@ -103,7 +129,7 @@ export function DataPanel({ sessionId }: { sessionId: string }) {
     }
     const kind = kindOf(e.name);
     if (kind === "image") {
-      setPreview({
+      setOpened({
         name: e.name,
         kind,
         body: `${ENGINE}/sessions/${sessionId}/raw?path=${encodeURIComponent(full)}`,
@@ -113,7 +139,7 @@ export function DataPanel({ sessionId }: { sessionId: string }) {
     fetch(`${ENGINE}/sessions/${sessionId}/files?path=${encodeURIComponent(full)}`)
       .then((r) => r.json())
       .then((d: FilesResp) => {
-        if (d.type === "text") setPreview({ name: e.name, kind, body: d.text });
+        if (d.type === "text") setOpened({ name: e.name, kind, body: d.text });
       });
   };
 
@@ -143,33 +169,34 @@ export function DataPanel({ sessionId }: { sessionId: string }) {
 
       {missing && <div className="dim">（该会话还没产物——发条消息让它写点东西）</div>}
 
-      <ul className="tree">
+      <div className="card-grid">
         {entries.map((e) => (
-          <li key={e.name} className={e.dir ? "dir" : "file"} onClick={() => open(e)}>
-            {e.dir ? "📁" : "📄"} {e.name}
-          </li>
+          <button
+            key={e.name}
+            className={`card ${e.dir ? "dir" : ""}`}
+            onClick={() => openEntry(e)}
+            title={e.name}
+          >
+            <span className="card-icon">{iconOf(e)}</span>
+            <span className="card-name">{e.name}</span>
+            {!e.dir && e.size != null && (
+              <span className="card-meta">{(e.size / 1024).toFixed(0)}KB</span>
+            )}
+          </button>
         ))}
-      </ul>
+      </div>
 
-      {preview && (
-        <div className="preview">
-          <div className="sec-h">
-            {preview.name}
-            <button className="mini" onClick={() => setPreview(null)}>
+      {opened && (
+        <div className="viewer-overlay">
+          <div className="viewer-overlay-head">
+            <span className="vo-title">{opened.name}</span>
+            <button className="mini" onClick={() => setOpened(null)} title="关闭 (Esc)">
               ✕
             </button>
           </div>
-          {preview.kind === "image" && (
-            <img className="img-view" src={preview.body} alt={preview.name} />
-          )}
-          {preview.kind === "md" && (
-            <div className="md">
-              <Markdown remarkPlugins={[remarkGfm]}>{preview.body}</Markdown>
-            </div>
-          )}
-          {preview.kind === "csv" && <CsvTable csv={preview.body} />}
-          {preview.kind === "json" && <JsonView text={preview.body} />}
-          {preview.kind === "text" && <pre>{preview.body}</pre>}
+          <div className="viewer-overlay-body">
+            <Viewer {...opened} />
+          </div>
         </div>
       )}
     </aside>
