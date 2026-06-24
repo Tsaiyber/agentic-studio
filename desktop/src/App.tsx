@@ -90,8 +90,8 @@ export default function App() {
             }}
           />
         )}
-        <ChatPane key={active} sessionId={active} />
-        {rightOpen && <DataPanel key={active} sessionId={active} />}
+        <ChatPane sessionId={active} />
+        {rightOpen && <DataPanel sessionId={active} />}
       </div>
 
       <SettingsDrawer
