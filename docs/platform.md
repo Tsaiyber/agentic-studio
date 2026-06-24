@@ -2,7 +2,7 @@
 
 本文记录 agentic-studio 通用 runtime / harness 的平台设计：一个领域无关的平台如何承载功能（capability / workflow / plugin），涵盖系统骨架、统一契约与注册表、组合与领域派生、执行模式与权限、横切服务。
 
-文档关系：[architecture.md](architecture.md) 论述设计依据（地基与不变量）；本文论述平台的功能承载机制；[engineering.md](engineering.md) 给出各机制的实现位置；[roadmap.md](roadmap.md) 汇总待建项；[open-questions.md](open-questions.md) 放悬而未决的务虚/概念/战略讨论（未落定、想清楚了再迁入上面四份）；[ui-plan.md](ui-plan.md) 桌面 UI 的设计/构建规划（已定决策 + 待定 + 构建阶段）；[ui-design.md](ui-design.md) 博采众长后的 UI 交互设计 + 生态协议判断（参考 palot/cherry/goose/codex/ag-ui）；[ui-build-plan.md](ui-build-plan.md) 把 ui-design 落成可执行的构建计划（阶段/文件/验收/前后端依赖）；[codex-gap-analysis.md](codex-gap-analysis.md) 对标 OpenAI Codex 的模块/功能差距（已有/该补/不做/我们的优势）。
+文档关系：[architecture.md](architecture.md) 论述设计依据（地基与不变量）；本文论述平台的功能承载机制；[engineering.md](engineering.md) 给出各机制的实现位置；[roadmap.md](roadmap.md) 汇总待建项；[open-questions.md](open-questions.md) 放悬而未决的务虚/概念/战略讨论（未落定、想清楚了再迁入上面四份）；[ui-plan.md](ui-plan.md) 桌面 UI 的设计/构建规划（已定决策 + 待定 + 构建阶段）；[ui-design.md](ui-design.md) 博采众长后的 UI 交互设计 + 生态协议判断（参考 palot/cherry/goose/codex/ag-ui）；[ui-build-plan.md](ui-build-plan.md) 把 ui-design 落成可执行的构建计划（阶段/文件/验收/前后端依赖）；[codex-gap-analysis.md](codex-gap-analysis.md) 对标 OpenAI Codex 的模块/功能差距（已有/该补/不做/我们的优势）；[validation-experiments.md](validation-experiments.md) 用本机 cropland 数据让"特色"（组合代数/swarm/grounding）自证的消融实验设计（含数据路径）。
 
 范围边界：本文仅论述平台。单个功能内部如何实现、如何保证质量（grounding、保真、判断队列）属于功能自身的职责，与平台正交（见 architecture.md §5）。
 
