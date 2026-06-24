@@ -39,11 +39,11 @@
 ## P3 — 富工具渲染（ui-design §3）
 | | 任务 | 文件 | 验收 |
 |---|---|---|---|
-| ☐ | tool-card 框架：每类 tool call 卡片化 `[FE]` | `desktop/src/toolRenderers.tsx` | 工具调用可读、分类清晰 |
-| ☐ | 文件读取(行号+Shiki 高亮)、编辑(inline diff)、bash(ANSI)、搜索结果、任务清单 `[FE]` | toolRenderers + 引入 shiki | 各类型各自渲染 |
-| ☐ | （按需）后端补 `tool_end` 数据(如 edit 的 old/new) `[BE]` | `infra/deepagents_engine.py`、`server/app.py` | 渲染所需字段齐 |
+| ☑ | tool-card 框架：通配 `name:"*"` 渲染器，任意 tool call 结构化卡片(名/状态/参数/结果折叠) `[FE]` | `desktop/src/toolRenderers.tsx`(toolCardRenderer) + ChatPane 注册 | 工具调用可读、分类清晰 |
+| ☑ | 编辑(inline diff，old/new 彩色左边框区分)、单一显著参数(命令/路径/查询)直显、其余折叠 JSON、结果折叠 `[FE]` | toolRenderers(ToolArgs/ToolCard) + styles(.tool-card/.tool-diff) | edit 显 diff、各类参数可读 |
+| ◐ | （精修·deferred）Shiki 语法高亮 + 行号 / bash ANSI 上色 `[FE]` | 引入 shiki | 当前用等宽 pre + diff 左边框，已可读；高亮作增强 |
 
-依赖：工具事件已走 AG-UI(tool_start/args/end)；diff 需 edit 工具 args 里的 old/new。
+依赖：工具事件已走 AG-UI(tool_start/args/end)，args 经 tool_end 透传；edit 的 old_string/new_string 已在 args 内（无需后端改）。Shiki(WASM,较重)作触发式精修。
 
 ## P4 — sub-agent 卡 + 内联权限/提问（ui-design §3，接 swarm + ApprovalGate）
 | | 任务 | 文件 | 验收 |
