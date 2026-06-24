@@ -39,6 +39,7 @@ def main() -> None:
         host=os.environ.get("AS_HOST", "127.0.0.1"),
         port=int(os.environ.get("AS_PORT", "8765")),
         log_level="warning",
+        http="h11",  # 纯 Python HTTP 解析，绕开 httptools 原生扩展（见 cli.serve 注释）
     )
 
 

@@ -476,7 +476,9 @@ def serve(
     root = base or os.environ.get("AS_WORKSPACE_ROOT") or str(Path.cwd() / ".workspaces")
     application = create_app(base_dir=root, skills_root=skills_dir, default_model=model)
     rprint(f"[dim]engine API → http://{host}:{port}   base={root}   model={model}[/]")
-    uvicorn.run(application, host=host, port=port, log_level="warning")
+    # http="h11"：用纯 Python HTTP 解析器，绕开 uvicorn[standard] 的 httptools 原生扩展
+    # （Windows 上 .pyd 易被 uv sync 锁文件搞坏 → HttpRequestParser 缺失）。本机单用户，性能无所谓。
+    uvicorn.run(application, host=host, port=port, log_level="warning", http="h11")
 
 
 @app.command()
