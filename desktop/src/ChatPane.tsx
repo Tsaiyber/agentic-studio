@@ -1,7 +1,7 @@
 import { HttpAgent } from "@ag-ui/client";
 import { CopilotChat, CopilotKitProvider } from "@copilotkit/react-core/v2";
 import "@copilotkit/react-core/v2/styles.css";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Resources } from "./Resources";
 import { plotRenderer } from "./toolRenderers";
@@ -13,6 +13,29 @@ export function ChatPane({ sessionId }: { sessionId: string }) {
   // 自管 AG-UI agent，直连 /agui（无 Node runtime）。memo 一次，threadId 随会话切换。
   const agent = useMemo(() => new HttpAgent({ url: `${ENGINE}/agui` }), []);
   const [showRes, setShowRes] = useState(false);
+
+  // 会话切换/打开：从引擎持久历史（/history，SqliteSaver 续跑态）灌入消息，
+  // 让 CopilotChat 显示既往对话（CopilotKit 自管 agent 不知道我们的后端历史，需手动桥接）。
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${ENGINE}/sessions/${sessionId}/history`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (cancelled) return;
+        const msgs = (d.history ?? []).map(
+          (m: { role: string; content: string }, i: number) => ({
+            id: `${sessionId}-${i}`,
+            role: m.role,
+            content: m.content,
+          }),
+        );
+        agent.setMessages(msgs);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, agent]);
 
   return (
     <CopilotKitProvider
