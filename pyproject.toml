@@ -39,6 +39,11 @@ geo = ["pyogrio>=0.10", "shapely>=2.0"]  # 读 shapefile(.shp)：pyogrio(GDAL C 
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
 package = ["pyinstaller>=6"]  # 把引擎 sidecar 打成 exe（见 packaging/engine.spec、docs/packaging.md）
 
+# PEP 735 依赖组：`app` = 引擎本地跑起来要的全套 extra（自引用本项目 + extras，不重复列）。
+# 配合 [tool.uv] default-groups=["app"] → 原生 uv sync/uv run 默认带上。
+[dependency-groups]
+app = ["agentic-studio[agent,vfs,pg,desktop,ui,geo,viz]"]
+
 [project.scripts]
 agentic-studio = "agentic_studio.cli:app"
 
@@ -59,6 +64,11 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.ruff.lint.flake8-bugbear]
 # typer 惯用法：Option/Argument 作为参数默认值是 typer 的正常用法，非 B008 误用。
 extend-immutable-calls = ["typer.Option", "typer.Argument", "fastapi.File"]
+
+[tool.uv]
+# 原生 uv：default-groups 让 `uv sync` / `uv run agentic-studio serve` 默认带上引擎全套，
+# 无需 --extra / --no-sync。重依赖 embed(torch)/doc(docling) 不在默认集（按需 `uv sync --extra embed`）。
+default-groups = ["app"]
 
 # bge-m3 走 GPU：从 PyTorch 的 CUDA 轮子源装 torch（持久；否则 uv run 会还原成 +cpu）。
 [[tool.uv.index]]
