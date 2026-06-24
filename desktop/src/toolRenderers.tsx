@@ -72,7 +72,45 @@ function ToolCard({
   );
 }
 
-// 通配渲染器（name:"*"）：除 plot 外的所有工具走结构化卡片。
+// 子 agent 委派（deepagents 的 task 工具）→ 专用卡片（P4，区别于普通工具）。
+function SubAgentCard({
+  args,
+  result,
+}: {
+  args: { description?: string; subagent_type?: string };
+  result?: string;
+}) {
+  const done = result != null;
+  return (
+    <div className="subagent-card">
+      <div className="subagent-head">
+        <span className="subagent-badge">
+          子 agent{args?.subagent_type ? ` · ${args.subagent_type}` : ""}
+        </span>
+        <span className={`tool-status ${done ? "done" : "run"}`}>{done ? "✓" : "…"}</span>
+      </div>
+      {args?.description && <div className="subagent-task">{args.description}</div>}
+      {done && result !== "" && (
+        <details className="tool-result">
+          <summary>子 agent 结果</summary>
+          <pre>{result}</pre>
+        </details>
+      )}
+    </div>
+  );
+}
+
+export const subAgentRenderer = defineToolCallRenderer({
+  name: "task",
+  args: z
+    .object({ description: z.string().optional(), subagent_type: z.string().optional() })
+    .passthrough(),
+  render: ({ args, result }) => (
+    <SubAgentCard args={args} result={result as string | undefined} />
+  ),
+});
+
+// 通配渲染器（name:"*"）：除 plot/task 外的所有工具走结构化卡片。
 export const toolCardRenderer = defineToolCallRenderer({
   name: "*",
   render: ({ name, args, result }) => (

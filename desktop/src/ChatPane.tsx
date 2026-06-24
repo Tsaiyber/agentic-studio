@@ -5,7 +5,7 @@ import "./copilot-theme.css"; // 在 cpk 样式之后引入，覆写其语义变
 import { useEffect, useMemo, useState } from "react";
 
 import { Resources } from "./Resources";
-import { plotRenderer, toolCardRenderer } from "./toolRenderers";
+import { plotRenderer, subAgentRenderer, toolCardRenderer } from "./toolRenderers";
 
 const AGENT_ID = "agenticStudio";
 const ENGINE = "http://127.0.0.1:8765";
@@ -46,7 +46,7 @@ export function ChatPane({ sessionId }: { sessionId: string }) {
   return (
     <CopilotKitProvider
       agents__unsafe_dev_only={{ [AGENT_ID]: agent }}
-      renderToolCalls={[plotRenderer, toolCardRenderer]}
+      renderToolCalls={[plotRenderer, subAgentRenderer, toolCardRenderer]}
     >
       <main className="panel center">
         <CopilotChat agentId={AGENT_ID} threadId={sessionId} input={{ toolsMenu }} />

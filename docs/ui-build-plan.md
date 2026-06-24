@@ -30,11 +30,11 @@
 ## P2 — composer 全套（ui-design §3）
 | | 任务 | 文件 | 验收 |
 |---|---|---|---|
-| ☐ | `@` 文件提及（列工作区文件→插入引用） `[FE]` | ChatPane / 新 mention 组件 | 输入 @ 弹文件列表、选中插入 |
-| ☐ | `/` 命令 + skill 选择器（列 /skills→插入） `[FE]` | ChatPane / 新 slash 组件 | 输入 / 弹技能、选中插入 |
-| ☐ | 附件拖拽（图片/PDF） `[FE]`（后端已有 multipart 上传） | ChatPane | 拖入文件→带进消息 |
+| ◐ | `@` 文件提及（输入即弹文件列表→插入引用） `[FE]` | 自定义 textArea slot | deferred·受限（见下） |
+| ◐ | `/` 命令 + skill 选择器 `[FE]` | 自定义 textArea slot | deferred·受限（见下） |
+| ◐ | 附件拖拽（图片/PDF） `[FE]` | ChatPane | deferred（见下） |
 
-依赖：评估 `CopilotChatInput` 的 slot（toolsMenu 已用）能否插这些；不够则自定义 input slot。数据用现有 `/files`、`/skills`。
+**已调研结论（deferred·受限）**：`CopilotChatInput` 暴露 `toolsMenu` + `attachments/onAddFile` slots，但**无原生 @mention/slash、也不暴露"向输入框插入文本"的 API**。typed @// 须自定义 `textArea` slot——脆、本机无法浏览器验收、易碰坏已确认可用的中栏聊天，故暂缓。附件 props 在，但要真有用需后端把附件喂 agent + 模型支持视觉（deepseek-chat 非视觉）。**当前替代已覆盖核心诉求**：composer「+」(toolsMenu→Resources 弹窗)能组织 workspace / 挂文件夹·DB·URL，agent 可读工作区文件；技能经会话能力开关启用。后续上 typed composer 时按 ui-design §3 做自定义 input slot 并浏览器验收。
 
 ## P3 — 富工具渲染（ui-design §3）
 | | 任务 | 文件 | 验收 |
@@ -48,12 +48,12 @@
 ## P4 — sub-agent 卡 + 内联权限/提问（ui-design §3，接 swarm + ApprovalGate）
 | | 任务 | 文件 | 验收 |
 |---|---|---|---|
-| ☐ | **引擎出 sub-agent 活动事件**（swarm spawn/子任务→AG-UI 事件） `[BE]` | swarm runtime + `server/app.py` /agui 映射 | 子 agent 活动可被前端收到 |
-| ☐ | sub-agent 卡（活动卡、可折叠子会话） `[FE]` | 新 `SubAgentCard.tsx` | swarm 任务前端可见 |
-| ☐ | **内联权限**：ApprovalGate→AG-UI HITL 事件 + 前端 approve/deny(once/always) `[BE]+[FE]` | ApprovalGate + /agui + 新 Permission 组件 | 权限请求内联批/拒、回传生效 |
-| ☐ | 交互提问 radio/checkbox/text（Elicitation/HITL） `[BE]+[FE]` | /agui + 新 Question 组件 | agent 提问可答、回传 |
+| ☑ | sub-agent 活动可见：deepagents `task`(子 agent 委派)**已作 tool 事件流过** /agui → 前端可收 | engine 现状（无需改） | task 调用在流里 |
+| ☑ | **sub-agent 卡**：`task` 专用渲染器（子 agent 徽标 + 委派描述 + 结果折叠，虚线彩边） `[FE]` | `toolRenderers.tsx`(subAgentRenderer) + ChatPane 注册 + styles(.subagent-card) | 委派以专用卡显示 |
+| ☐ | **内联权限** approve/deny(once/always) `[BE]+[FE]` | ApprovalGate→interrupt + /agui + Permission 组件 | deferred（见下） |
+| ☐ | 交互提问 radio/checkbox/text `[BE]+[FE]` | /agui + Question 组件 | deferred（见下） |
 
-依赖：**最重**——需后端把 swarm 活动 + ApprovalGate + 提问暴露成 AG-UI 事件（HITL）。建议放后。
+依赖/结论：sub-agent 卡已成（task 委派本就走 tool 事件）。**内联权限 + 交互提问 = 真 HITL 往返**——idiomatic 做法：ApprovalGate 改用 LangGraph `interrupt()` → /agui 发 AG-UI interrupt 事件 → CopilotKit `useInterrupt`/`renderAndWaitForResponse` 弹 UI → resolve 恢复图。这是**实质后端改动 + 往返必须浏览器验收**，故 deferred。现有 **WS 路径的 ApprovalGate 仍可用**（老 P3，未回退）。
 
 ## P5 — 命令面板 + 设置细化 + 状态（规模化时）
 | | 任务 | 文件 | 验收 |
@@ -63,9 +63,20 @@
 | ◐ | （deferred）状态迁 Jotai（面板/会话多起来再做） `[FE]` | 新 `atoms/` | 现 React state 够用 |
 
 ## 横切决策
-- **shadcn/Tailwind**：不强制全量迁移。当前手搓 CSS + 直角细线已达观感；shadcn 的价值在复杂组件复用（Dialog/Popover/Command/Switch）。**P5 引 cmdk（本就独立）**，其余按需单点引入，不重写已成的 chrome。
+- **shadcn/Tailwind**：未全量迁移。手搓 CSS + 直角细线已达观感；命令面板也手搓（未引 cmdk），免装依赖、更贴极简风。后续复杂组件按需单点引，不重写已成 chrome。
 - **生成式 UI 协议（A2UI/MCP-UI）**：暂不做（ui-design §7），留触发式升级。
 
-## 建议执行顺序
-**P0剩(CopilotChat对齐) → P1(卡片overlay) → P2(composer) → P3(富工具) → P4(sub-agent/权限，含后端) → P5。**
-P1 无后端依赖、用户点名，**优先**。
+## 完成情况（2026-06-25，按"合理顺序"执行 /goal）
+**已实现 + tsc/vite 构建通过 + 提交**：
+- **P0** 美术调性（styles + CopilotChat 对齐）✅
+- **P1** 数据面板 卡片→全窗 overlay ✅
+- **P3** 富工具渲染（通配工具卡 + edit diff）✅
+- **P5** ⌘K 命令面板（手搓）✅
+- **P4 部分**：sub-agent 卡（task 专用渲染器）✅
+
+**deferred·有据**（非偷懒，是受限/需浏览器验收，已在各阶段注明）：
+- **P2 typed composer（@///附件）**：CopilotKit v2 输入无原生 mention/slash、不暴露插文本 API；须自定义 textArea slot，脆且本机无法浏览器验收。核心诉求已由「+」组织 workspace 覆盖。
+- **P4 内联权限 + 交互提问**：真 HITL 往返，须 ApprovalGate 改 LangGraph `interrupt()` + /agui interrupt 事件 + 浏览器验收；现有 WS ApprovalGate 仍可用。
+- **精修**：P3 Shiki 高亮、P5 设置两栏、Jotai 迁移。
+
+> 执行顺序实际：P0 → P1 → P3 → P5 → P4(部分) → 文档化 deferred。把"可编译验证、无后端依赖、不碰坏已成中栏"的先做（合理顺序），把"需浏览器验收/实质后端往返"的明确 deferred。
