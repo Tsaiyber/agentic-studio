@@ -12,10 +12,9 @@ const ENGINE = "http://127.0.0.1:8765";
 export function ChatPane({ sessionId }: { sessionId: string }) {
   // 自管 AG-UI agent，直连 /agui（无 Node runtime）。memo 一次，threadId 随会话切换。
   const agent = useMemo(() => new HttpAgent({ url: `${ENGINE}/agui` }), []);
-  const [showRes, setShowRes] = useState(false);
+  const [resOpen, setResOpen] = useState(false);
 
-  // 会话切换/打开：从引擎持久历史（/history，SqliteSaver 续跑态）灌入消息，
-  // 让 CopilotChat 显示既往对话（CopilotKit 自管 agent 不知道我们的后端历史，需手动桥接）。
+  // 会话切换/打开：从引擎持久历史（/history，SqliteSaver 续跑态）灌入消息，让 CopilotChat 显示既往对话。
   useEffect(() => {
     let cancelled = false;
     fetch(`${ENGINE}/sessions/${sessionId}/history`)
@@ -37,30 +36,34 @@ export function ChatPane({ sessionId }: { sessionId: string }) {
     };
   }, [sessionId, agent]);
 
+  // 组织 workspace：挂进 composer 的「+」(AddMenuButton) 原生工具菜单，打开资源弹窗。
+  const toolsMenu = useMemo(
+    () => [{ label: "＋ 组织 workspace（挂载文件夹 / DB / URL / git）", action: () => setResOpen(true) }],
+    [],
+  );
+
   return (
     <CopilotKitProvider
       agents__unsafe_dev_only={{ [AGENT_ID]: agent }}
       renderToolCalls={[plotRenderer]}
     >
       <main className="panel center">
-        <div className="chat-body">
-          <CopilotChat agentId={AGENT_ID} threadId={sessionId} />
-        </div>
+        <CopilotChat agentId={AGENT_ID} threadId={sessionId} input={{ toolsMenu }} />
+      </main>
 
-        {/* 组织 workspace：悬浮在输入框左下角的「+」，弹出资源挂载面板 */}
-        {showRes && (
-          <div className="res-pop">
+      {resOpen && (
+        <div className="modal-scrim" onClick={() => setResOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              组织 workspace
+              <button className="mini" onClick={() => setResOpen(false)}>
+                ✕
+              </button>
+            </div>
             <Resources sessionId={sessionId} />
           </div>
-        )}
-        <button
-          className={`ws-fab ${showRes ? "on" : ""}`}
-          onClick={() => setShowRes((s) => !s)}
-          title="组织 workspace（挂载文件夹/DB/URL/git）"
-        >
-          ＋
-        </button>
-      </main>
+        </div>
+      )}
     </CopilotKitProvider>
   );
 }
