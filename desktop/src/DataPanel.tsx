@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { PlotView } from "./PlotView";
+// #5 懒加载 plotly（用到图才下载，缩小初始包）
+const PlotView = lazy(() => import("./PlotView").then((m) => ({ default: m.PlotView })));
 
 const ENGINE = "http://127.0.0.1:8765";
 
@@ -42,7 +43,12 @@ const iconOf = (e: Entry): string => {
 function JsonView({ text }: { text: string }) {
   try {
     const obj = JSON.parse(text);
-    if (obj && Array.isArray(obj.data)) return <PlotView figure={obj} />;
+    if (obj && Array.isArray(obj.data))
+      return (
+        <Suspense fallback={<div className="dim">图表加载中…</div>}>
+          <PlotView figure={obj} />
+        </Suspense>
+      );
     return <pre>{JSON.stringify(obj, null, 2)}</pre>;
   } catch {
     return <pre>{text}</pre>;

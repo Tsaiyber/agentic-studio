@@ -1,17 +1,24 @@
 import { defineToolCallRenderer } from "@copilotkit/react-core/v2";
+import { lazy, Suspense } from "react";
 import { z } from "zod";
 
-import { PlotView } from "./PlotView";
+// #5 懒加载：plotly 很大，用到图才下载 → 缩小初始包、加快首屏。
+const PlotView = lazy(() => import("./PlotView").then((m) => ({ default: m.PlotView })));
 
-// plot(figure) → Plotly 图（生成式 UI，专用渲染器，优先于通配）。
+// plot(figure) → Plotly 图（生成式 UI，专用渲染器，优先于通配；对话内可交互）。
 export const plotRenderer = defineToolCallRenderer({
   name: "plot",
   args: z.object({ figure: z.any() }),
-  render: ({ args }) => (
-    <div className="inline-plot">
-      {args && args.figure ? <PlotView figure={args.figure} /> : <div className="dim">绘制中…</div>}
-    </div>
-  ),
+  render: ({ args }) =>
+    args && args.figure ? (
+      <Suspense fallback={<div className="inline-plot dim">图表加载中…</div>}>
+        <div className="inline-plot">
+          <PlotView figure={args.figure} />
+        </div>
+      </Suspense>
+    ) : (
+      <div className="inline-plot dim">绘制中…</div>
+    ),
 });
 
 const prefixLines = (s: string, p: string): string =>
