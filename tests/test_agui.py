@@ -15,6 +15,7 @@ class _FakeEngine:
         yield SessionEvent(type="tool_start", tool_name="db_series")
         yield SessionEvent(
             type="tool_end", tool_name="db_series",
+            text="[✓ 已画图] figures/chart-1.plotly.json",  # 工具结果 → TOOL_CALL_RESULT
             data={"args": {"figure": {"data": [{"type": "bar"}]}}},
         )
         yield SessionEvent(type="agent_end")
@@ -52,6 +53,8 @@ def test_agui_streams_agui_events(tmp_path):
     assert "TOOL_CALL_START" in body and "db_series" in body   # tool_start → 工具调用
     assert "TOOL_CALL_ARGS" in body and "figure" in body        # tool_end.data.args → 供内联渲染
     assert "TOOL_CALL_END" in body
+    # tool_end.text → TOOL_CALL_RESULT（前端渲染器 result，render_chart 据此取图路径）
+    assert "TOOL_CALL_RESULT" in body and "chart-1.plotly.json" in body
     assert "RUN_FINISHED" in body                              # agent_end → run finished
 
 

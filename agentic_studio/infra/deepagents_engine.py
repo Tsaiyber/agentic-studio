@@ -219,6 +219,7 @@ class DeepAgentsSession:
                             type="tool_end",
                             tool_name=getattr(msg, "name", ""),
                             tool_call_id=str(tcid),
+                            text=_text_of(getattr(msg, "content", "")),  # 工具结果 → 前端 result
                             is_error=getattr(msg, "status", "") == "error",
                             data={"args": parsed} if isinstance(parsed, dict) else {},
                         ))

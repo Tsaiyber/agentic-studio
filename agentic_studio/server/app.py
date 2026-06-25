@@ -500,6 +500,7 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
             TextMessageChunkEvent,
             ToolCallArgsEvent,
             ToolCallEndEvent,
+            ToolCallResultEvent,
             ToolCallStartEvent,
         )
         from ag_ui.encoder import EventEncoder
@@ -543,6 +544,10 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
                             yield enc.encode(ToolCallArgsEvent(
                                 tool_call_id=aid, delta=json.dumps(args, ensure_ascii=False)))
                         yield enc.encode(ToolCallEndEvent(tool_call_id=aid))
+                        if ev.text:   # 工具结果 → 前端渲染器 result（render_chart 据此取图路径）
+                            yield enc.encode(ToolCallResultEvent(
+                                message_id=f"{aid}-r", tool_call_id=aid,
+                                content=ev.text, role="tool"))
                     elif ev.type == "error":
                         yield enc.encode(RunErrorEvent(message=ev.text or "error"))
                         return
