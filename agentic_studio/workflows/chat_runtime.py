@@ -442,6 +442,69 @@ def make_plot_tools(skills_root, workspace, model_spec, closers, *, full_body=Tr
     return [plot]
 
 
+def make_python_tools(skills_root, workspace, model_spec, closers, *, full_body=True):  # noqa: ANN001
+    """python-exec capability：在会话工作区生成并运行 Python 脚本（#4）。
+
+    会话私有 `.venv`（`uv venv` 懒建一次）；脚本落 `_scripts/` 持久化（成为工作区产物）；
+    可经 uv 装依赖；子进程运行、带超时、回传 stdout/stderr。任意代码执行——开了审批模式时
+    由 ApprovalGate 闸住 run_python 调用。需 `uv` 在 PATH。
+    """
+    import os
+    import subprocess
+    from pathlib import Path
+
+    from langchain_core.tools import tool
+
+    ws = Path(workspace)
+    venv = ws / ".venv"
+    pybin = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+    def _ensure_venv() -> str | None:
+        if pybin.exists():
+            return None
+        ws.mkdir(parents=True, exist_ok=True)
+        r = subprocess.run(["uv", "venv", str(venv)], capture_output=True, text=True, timeout=180)
+        return None if r.returncode == 0 else (r.stderr or r.stdout or "")[-800:]
+
+    @tool
+    def run_python(code: str, deps: list[str] | None = None, name: str = "") -> str:
+        """在会话私有 .venv 里生成并运行一段 Python 脚本，返回运行输出。
+
+        code = 脚本源码；deps = 需要的 pip 包（如 ["pandas","numpy"]，首次装进会话 .venv）；
+        name = 脚本文件名（可选，默认自增）。脚本持久化到工作区 `_scripts/` 下、可复跑。
+        适合：数据处理/计算/转换/出文件等确定性活（数字由脚本算，不靠你口算）。
+        """
+        err = _ensure_venv()
+        if err:
+            return f"[建会话 .venv 失败] {err}"
+        sdir = ws / "_scripts"
+        sdir.mkdir(parents=True, exist_ok=True)
+        stem = (name or f"script_{len(list(sdir.glob('*.py'))) + 1}").removesuffix(".py")
+        spath = sdir / f"{stem}.py"
+        spath.write_text(code, encoding="utf-8")
+        if deps:
+            ri = subprocess.run(
+                ["uv", "pip", "install", "--python", str(pybin), *deps],
+                capture_output=True, text=True, timeout=600,
+            )
+            if ri.returncode != 0:
+                return f"[装依赖失败] {(ri.stderr or ri.stdout or '')[-800:]}"
+        try:
+            r = subprocess.run(
+                [str(pybin), str(spath)], cwd=str(ws),
+                capture_output=True, text=True, timeout=180,
+            )
+        except subprocess.TimeoutExpired:
+            return f"[超时 >180s] 脚本 _scripts/{stem}.py 运行超时（已落盘可改后重跑）"
+        out = (r.stdout or "")[-4000:]
+        e = (r.stderr or "")[-2000:]
+        tag = "✓ 成功" if r.returncode == 0 else f"✗ 退出码 {r.returncode}"
+        body = f"[{tag}] _scripts/{stem}.py\n--- stdout ---\n{out or '(空)'}"
+        return body + (f"\n--- stderr ---\n{e}" if e else "")
+
+    return [run_python]
+
+
 def build_default_unit_registry() -> UnitRegistry:
     """内置功能单位（§7）：capability 带工具工厂；workflow 先 manifest-only（经驱动器调）。
 
@@ -484,6 +547,15 @@ def build_default_unit_registry() -> UnitRegistry:
             tools=["plot"],
         ),
         factory=make_plot_tools, origin="builtin",
+    )
+    reg.register(
+        UnitManifest(
+            name="python-exec", kind=UnitKind.CAPABILITY,
+            execution_mode=ExecutionMode.AUTONOMOUS,  # 工具叶子；审批模式下 ApprovalGate 可闸
+            description="Python 脚本：会话私有 .venv(uv) 跑脚本、装依赖、回传输出（#4）",
+            tools=["run_python"],
+        ),
+        factory=make_python_tools, origin="builtin",
     )
     # workflow（manifest-only：经驱动器/子图调用，不作为会话工具注入）
     reg.register(
