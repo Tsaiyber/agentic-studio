@@ -468,7 +468,8 @@ def make_plot_tools(  # noqa: ANN001
         中文标签照写，**不要 fig.show()**。例：
           import plotly.graph_objects as go
           fig = go.Figure(go.Bar(x=["库区","下游"], y=[89,399]))
-        失败按报错改代码重试；成功后在回复里正常介绍这张图即可（图已自动显示）。"""
+        失败按报错改代码重试。图在对话内自动显示；要写进 .md 报告就用
+        ![标题](figures/chart-N.plotly.json) 引用返回的路径，勿自造 .png 名。"""
         err = _ensure_plotly()
         if err:
             return err
@@ -497,7 +498,8 @@ def make_plot_tools(  # noqa: ANN001
             return f"[超时 >180s] {rel}（脚本已落盘可改后重跑）"
         if r.returncode != 0:
             return f"[✗ 画图失败] {rel}\n--- stderr ---\n{(r.stderr or '')[-2000:]}"
-        return f"[✓ 已画图] {rel}（已在对话内联渲染、可导 PNG）"
+        return (f"[✓ 已画图] {rel}（对话内已内联渲染、可导 PNG）。"
+                f"写进 .md 报告用 ![标题]({rel}) 引用此路径，勿自造 .png 名。")
 
     @tool
     def plot(figure: dict) -> str:

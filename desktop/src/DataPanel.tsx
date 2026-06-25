@@ -2,6 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { ChartFromFile } from "./ChartFromFile";
+
 // #5 懒加载 plotly（用到图才下载，缩小初始包）
 const PlotView = lazy(() => import("./PlotView").then((m) => ({ default: m.PlotView })));
 
@@ -73,13 +75,33 @@ function CsvTable({ csv }: { csv: string }) {
   );
 }
 
+// markdown 里的图片：.plotly.json → 交互图（render_chart 产物）；其它 → 工作区 raw 端点
+//（相对路径按本会话解析）。报告用 ![标题](figures/chart-N.plotly.json) 即可内联出交互图。
+function MdImg({ sessionId, src, alt }: { sessionId: string; src?: string; alt?: string }) {
+  if (!src) return null;
+  if (/\.plotly\.json$/i.test(src)) return <ChartFromFile sessionId={sessionId} path={src} />;
+  const url = /^(https?:|data:)/i.test(src)
+    ? src
+    : `${ENGINE}/sessions/${sessionId}/raw?path=${encodeURIComponent(src)}`;
+  return <img className="img-view" src={url} alt={alt ?? ""} />;
+}
+
 // 点卡放大 → 全窗 overlay 里的类型化查看器
-function Viewer({ kind, body, name }: Opened) {
+function Viewer({ kind, body, name, sessionId }: Opened & { sessionId: string }) {
   if (kind === "image") return <img className="img-view" src={body} alt={name} />;
   if (kind === "md")
     return (
       <div className="md">
-        <Markdown remarkPlugins={[remarkGfm]}>{body}</Markdown>
+        <Markdown
+          remarkPlugins={[remarkGfm]}
+          components={{
+            img: ({ src, alt }) => (
+              <MdImg sessionId={sessionId} src={typeof src === "string" ? src : undefined} alt={alt} />
+            ),
+          }}
+        >
+          {body}
+        </Markdown>
       </div>
     );
   if (kind === "csv") return <CsvTable csv={body} />;
@@ -201,7 +223,7 @@ export function DataPanel({ sessionId }: { sessionId: string }) {
             </button>
           </div>
           <div className="viewer-overlay-body">
-            <Viewer {...opened} />
+            <Viewer {...opened} sessionId={sessionId} />
           </div>
         </div>
       )}
