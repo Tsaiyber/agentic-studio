@@ -62,6 +62,12 @@ def test_build_capability_tools_unknown_raises(tmp_path):
         build_capability_tools(str(tmp_path), str(tmp_path), "fake:model", ["nope"])
 
 
+def test_plotting_exposes_render_chart_and_plot(tmp_path):
+    # plotting 能力同时给 render_chart(首选,写码产图) 与 plot(自定义 figure)
+    tools, _ = build_capability_tools(str(tmp_path), str(tmp_path), "fake:model", ["plotting"])
+    assert {"render_chart", "plot"} <= {t.name for t in tools}
+
+
 def test_build_unit_registry_scans_plugins(tmp_path):
     root = tmp_path / "skills"
     root.mkdir()

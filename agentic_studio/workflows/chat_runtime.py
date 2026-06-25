@@ -424,14 +424,84 @@ def make_geoio_tools(skills_root, workspace, model_spec, closers, *, full_body=T
     return make_geo_tools(mounts or {}, workspace)
 
 
-def make_plot_tools(skills_root, workspace, model_spec, closers, *, full_body=True):  # noqa: ANN001
-    """plotting capability：对话内画图。plot(figure) 的图规格随工具调用 args 流到前端，
-    由 react-plotly 内联渲染；本工具只确认（不落文件、不在后端绘）。"""
+def make_plot_tools(  # noqa: ANN001
+    skills_root, workspace, model_spec, closers, *, full_body=True, mounts=None
+):
+    """plotting capability：对话内画图。两条路：
+    - render_chart(code)：**首选**。写一小段 plotly 代码（图赋给 fig），工具执行后把 figure
+      存成 figures/*.plotly.json → 对话内联渲染、可导 PNG。figure 由执行产出，LLM 只写代码
+      → 快、确定、可复现（同 grounded-write 确定性渲染思路；脚本留痕在 _scripts/）。
+    - plot(figure)：需要自定义 Plotly 规格（3D、特殊 layout）时才用；LLM 要吐整张图规格，
+      数据多时慢，慎用。
+    """
+    import os
+    import subprocess
+    from pathlib import Path
+
     from langchain_core.tools import tool
+
+    ws = Path(workspace)
+    venv = ws / ".venv"
+    pybin = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+    def _ensure_plotly() -> str | None:
+        if not pybin.exists():
+            ws.mkdir(parents=True, exist_ok=True)
+            rv = subprocess.run(
+                ["uv", "venv", str(venv)], capture_output=True, text=True, timeout=180)
+            if rv.returncode != 0:
+                return f"[建会话 .venv 失败] {(rv.stderr or rv.stdout or '')[-800:]}"
+        _imp = [str(pybin), "-c", "import plotly"]
+        if subprocess.run(_imp, capture_output=True).returncode != 0:
+            ri = subprocess.run(
+                ["uv", "pip", "install", "--python", str(pybin), "plotly"],
+                capture_output=True, text=True, timeout=600)
+            if ri.returncode != 0:
+                return f"[装 plotly 失败] {(ri.stderr or ri.stdout or '')[-800:]}"
+        return None
+
+    @tool
+    def render_chart(code: str, title: str = "") -> str:
+        """画交互式图（首选，比 plot 快）：写一段 plotly 代码、**把图赋给变量 `fig`**，
+        本工具执行代码后把 figure 存成 figures/*.plotly.json，对话内联渲染、可缩放/悬停/导 PNG。
+        用 plotly.graph_objects 或 plotly.express；真值内联（来自工具/已读文件，勿编造）；
+        中文标签照写，**不要 fig.show()**。例：
+          import plotly.graph_objects as go
+          fig = go.Figure(go.Bar(x=["库区","下游"], y=[89,399]))
+        失败按报错改代码重试；成功后在回复里正常介绍这张图即可（图已自动显示）。"""
+        err = _ensure_plotly()
+        if err:
+            return err
+        fdir = ws / "figures"
+        fdir.mkdir(parents=True, exist_ok=True)
+        n = len(list(fdir.glob("*.plotly.json"))) + 1
+        rel = f"figures/chart-{n}.plotly.json"
+        sdir = ws / "_scripts"
+        sdir.mkdir(parents=True, exist_ok=True)
+        spath = sdir / f"_chart_{n}.py"
+        resolved = code  # VFS 挂载前缀 → 真实主机路径（子进程不在 VFS 里）
+        for pfx, host in (mounts or {}).items():
+            resolved = resolved.replace(pfx, str(host).replace("\\", "/"))
+        wrapper = (
+            resolved
+            + "\n\nif 'fig' not in dir():\n"
+            + "    raise SystemExit('代码里没有把图赋值给变量 fig')\n"
+            + f"open(r'''{ws / rel}''', 'w', encoding='utf-8').write(fig.to_json())\n"
+        )
+        spath.write_text(wrapper, encoding="utf-8")
+        try:
+            r = subprocess.run(
+                [str(pybin), str(spath)], cwd=str(ws),
+                capture_output=True, text=True, timeout=180)
+        except subprocess.TimeoutExpired:
+            return f"[超时 >180s] {rel}（脚本已落盘可改后重跑）"
+        if r.returncode != 0:
+            return f"[✗ 画图失败] {rel}\n--- stderr ---\n{(r.stderr or '')[-2000:]}"
+        return f"[✓ 已画图] {rel}（已在对话内联渲染、可导 PNG）"
 
     @tool
     def plot(figure: dict) -> str:
-        """在对话里绘制一张可交互图（前端 react-plotly 内联渲染，无需写文件）。
+        """画自定义 Plotly 图（需 3D/特殊 layout 时用；常规对比/趋势优先 render_chart，更快）。
         figure = Plotly 图规格 dict。2D：type 取 bar/scatter/line/pie（带 x/y）；
         3D：type 取 scatter3d/mesh3d/surface（带 x/y/z，layout.scene 配坐标轴标题）。
         例：plot({"data":[{"type":"bar","x":["A","B"],"y":[3,5]}]})。
@@ -439,7 +509,7 @@ def make_plot_tools(skills_root, workspace, model_spec, closers, *, full_body=Tr
         n = len(figure.get("data", [])) if isinstance(figure, dict) else 0
         return f"已在对话中绘制（{n} 条数据系列）。"
 
-    return [plot]
+    return [render_chart, plot]
 
 
 def make_python_tools(  # noqa: ANN001
@@ -549,8 +619,8 @@ def build_default_unit_registry() -> UnitRegistry:
         UnitManifest(
             name="plotting", kind=UnitKind.CAPABILITY,
             execution_mode=ExecutionMode.AUTONOMOUS,  # 纯渲染叶子，不产交付物
-            description="对话内画图：plot(figure) 的 Plotly 规格在对话内联渲染（react-plotly）",
-            tools=["plot"],
+            description="对话内画图：render_chart(写 plotly 码→执行产 figure，首选)/plot(figure)",
+            tools=["render_chart", "plot"],
         ),
         factory=make_plot_tools, origin="builtin",
     )

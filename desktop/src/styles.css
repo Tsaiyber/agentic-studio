@@ -159,6 +159,9 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .md th, .dt th { background: var(--panel-2); }
 .dt { display: block; max-height: 55vh; overflow: auto; }
 .inline-plot { min-height: 300px; margin: 8px 0; border: 1px solid var(--line); padding: 6px; background: var(--panel); }
+.plot-wrap { position: relative; }
+.plot-png { position: absolute; top: 4px; right: 4px; z-index: 2; padding: 1px 6px; font-size: 11px; }
+.inline-plot-err { margin: 8px 0; padding: 6px 8px; border: 1px solid var(--err); background: var(--panel); color: var(--muted); white-space: pre-wrap; font-size: 12px; max-height: 160px; overflow: auto; }
 
 /* ── 工具卡（P3 通配 + #2 可折叠）── */
 .tool-card { border: 1px solid var(--line-2); margin: 6px 0; font-size: 12px; }

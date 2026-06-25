@@ -40,13 +40,13 @@ const iconOf = (e: Entry): string => {
 };
 
 // .json：若是 Plotly 图规格（含 data 数组）→ 渲染图；否则美化 JSON。
-function JsonView({ text }: { text: string }) {
+function JsonView({ text, name = "chart" }: { text: string; name?: string }) {
   try {
     const obj = JSON.parse(text);
     if (obj && Array.isArray(obj.data))
       return (
         <Suspense fallback={<div className="dim">图表加载中…</div>}>
-          <PlotView figure={obj} />
+          <PlotView figure={obj} filename={name.replace(/\.plotly\.json$|\.json$/i, "")} />
         </Suspense>
       );
     return <pre>{JSON.stringify(obj, null, 2)}</pre>;
@@ -83,7 +83,7 @@ function Viewer({ kind, body, name }: Opened) {
       </div>
     );
   if (kind === "csv") return <CsvTable csv={body} />;
-  if (kind === "json") return <JsonView text={body} />;
+  if (kind === "json") return <JsonView text={body} name={name} />;
   return <pre>{body}</pre>;
 }
 

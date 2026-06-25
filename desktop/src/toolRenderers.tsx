@@ -1,6 +1,8 @@
 import { defineToolCallRenderer } from "@copilotkit/react-core/v2";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { z } from "zod";
+
+const ENGINE = "http://127.0.0.1:8765";
 
 // #5 懒加载：plotly 很大，用到图才下载 → 缩小初始包、加快首屏。
 const PlotView = lazy(() => import("./PlotView").then((m) => ({ default: m.PlotView })));
@@ -20,6 +22,58 @@ export const plotRenderer = defineToolCallRenderer({
       <div className="inline-plot dim">绘制中…</div>
     ),
 });
+
+// render_chart 的结果文本里取 figures/*.plotly.json 路径。
+function chartPath(result?: string): string | null {
+  const m = (result ?? "").match(/figures\/[\w.\-]+\.plotly\.json/);
+  return m ? m[0] : null;
+}
+
+// 拉取 render_chart 产出的 figure JSON 文件并内联渲染。
+function ChartFromFile({ sessionId, path }: { sessionId: string; path: string }) {
+  const [figure, setFigure] = useState<{
+    data?: unknown[];
+    layout?: Record<string, unknown>;
+  } | null>(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    let active = true;
+    fetch(`${ENGINE}/sessions/${sessionId}/files?path=${encodeURIComponent(path)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (active && d.type === "text") setFigure(JSON.parse(d.text));
+      })
+      .catch(() => active && setErr(true));
+    return () => {
+      active = false;
+    };
+  }, [sessionId, path]);
+  const fname = path.split("/").pop()?.replace(/\.plotly\.json$/, "") || "chart";
+  if (err) return <div className="inline-plot dim">（图加载失败：{path}）</div>;
+  if (!figure) return <div className="inline-plot dim">图表加载中…</div>;
+  return (
+    <Suspense fallback={<div className="inline-plot dim">图表加载中…</div>}>
+      <div className="inline-plot">
+        <PlotView figure={figure} filename={fname} />
+      </div>
+    </Suspense>
+  );
+}
+
+// render_chart(code) → 执行产 figures/*.plotly.json → 拉取内联渲染（按会话注入 sessionId）。
+export function makeRenderChartRenderer(sessionId: string) {
+  return defineToolCallRenderer({
+    name: "render_chart",
+    args: z.object({ title: z.string().optional() }).passthrough(),
+    render: ({ result }) => {
+      const r = result as string | undefined;
+      const path = chartPath(r);
+      if (path) return <ChartFromFile sessionId={sessionId} path={path} />;
+      if (r && r.includes("✗")) return <pre className="inline-plot-err">{r}</pre>;
+      return <div className="inline-plot dim">画图中…</div>;
+    },
+  });
+}
 
 const prefixLines = (s: string, p: string): string =>
   String(s)
