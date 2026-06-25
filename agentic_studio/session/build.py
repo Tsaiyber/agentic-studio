@@ -277,7 +277,7 @@ def build(
         workspace_root=spec.workspace_root,
         model=spec.model,
         tools=tool_list,
-        allow_exec=False,  # 闸3：受限会话默认 deny
+        allow_exec=spec.allow_exec,  # 闸3：默认 deny；用户可经设置显式开（自负 .env 密钥风险）
         skills_mounts=mounts,
         system_prompt=system_prompt or prompts.load("runtime_sys"),
         db_registry=build_db_registry(spec.db_specs),

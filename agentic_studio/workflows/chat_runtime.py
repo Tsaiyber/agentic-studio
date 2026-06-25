@@ -442,12 +442,15 @@ def make_plot_tools(skills_root, workspace, model_spec, closers, *, full_body=Tr
     return [plot]
 
 
-def make_python_tools(skills_root, workspace, model_spec, closers, *, full_body=True):  # noqa: ANN001
+def make_python_tools(  # noqa: ANN001
+    skills_root, workspace, model_spec, closers, *, full_body=True, mounts=None
+):
     """python-exec capability：在会话工作区生成并运行 Python 脚本（#4）。
 
     会话私有 `.venv`（`uv venv` 懒建一次）；脚本落 `_scripts/` 持久化（成为工作区产物）；
-    可经 uv 装依赖；子进程运行、带超时、回传 stdout/stderr。任意代码执行——开了审批模式时
-    由 ApprovalGate 闸住 run_python 调用。需 `uv` 在 PATH。
+    可经 uv 装依赖；子进程运行、带超时、回传 stdout/stderr。需 `uv` 在 PATH。
+    **路径**：脚本在真实文件系统跑，VFS 挂载前缀（如 `/loaded/…`）自动改写成真实主机路径，
+    故脚本可直接用对话里看到的 `/loaded/…` 读挂载数据（须该资源在本会话已挂载）。
     """
     import os
     import subprocess
@@ -481,7 +484,10 @@ def make_python_tools(skills_root, workspace, model_spec, closers, *, full_body=
         sdir.mkdir(parents=True, exist_ok=True)
         stem = (name or f"script_{len(list(sdir.glob('*.py'))) + 1}").removesuffix(".py")
         spath = sdir / f"{stem}.py"
-        spath.write_text(code, encoding="utf-8")
+        resolved = code  # VFS 挂载前缀 → 真实主机路径（子进程不在 VFS 里，须改写）
+        for pfx, host in (mounts or {}).items():
+            resolved = resolved.replace(pfx, str(host).replace("\\", "/"))
+        spath.write_text(resolved, encoding="utf-8")
         if deps:
             ri = subprocess.run(
                 ["uv", "pip", "install", "--python", str(pybin), *deps],

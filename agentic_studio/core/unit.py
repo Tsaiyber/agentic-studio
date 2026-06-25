@@ -82,6 +82,7 @@ class SessionSpec(BaseModel):
     corpus_dir: str | None = None
     mounts: dict[str, str] = Field(default_factory=dict)  # 额外只读挂载：前缀→宿主路径（热加载）
     enable_web: bool = False
+    allow_exec: bool = False   # execute shell 开关：默认禁(子进程可读 .env 密钥)，显式开
     title: str = ""
     created: str = ""          # 外部注入时间戳(脚本内不可 Date.now)
 

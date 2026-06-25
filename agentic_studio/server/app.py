@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import shutil
 import threading
@@ -132,6 +133,8 @@ class SessionManager:
         spec = SessionSpec(
             session_id=sid, workspace_root=self.workspace_for(sid),
             units=list(caps), model=mdl, corpus_dir=corpus,
+            # execute opt-in：AS_ALLOW_EXEC=1 才开 shell（默认禁，子进程可读密钥）
+            allow_exec=os.environ.get("AS_ALLOW_EXEC") == "1",
         )
         engine = build(spec, skills_root=self.skills_root)
         holder = _Engine(engine, mdl, caps, spec, mcp=[])
