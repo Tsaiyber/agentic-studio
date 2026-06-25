@@ -175,7 +175,8 @@ class DeepAgentsSession:
         yield emit(SessionEvent(type="turn_start"))
         agent_input = {"messages": [{"role": "user", "content": message}]}
         started_tools: set[str] = set()
-        args_buf: dict[str, str] = {}   # tcid → 累积的 tool 调用 args 片段（供 tool_end 整合）
+        args_buf: dict = {}     # 累积 tool args，按 index 键（续传分片无 id/name）
+        id_to_key: dict = {}    # 真 tool_call_id → 累积键（首片带 id 时登记）
         # 兜底：万一其它 backend 方法（grep_raw/glob_info）也触发弃用告警，统一压住。
         # 主因 ls_info 已由 StudioBackend 用新名 ls 根治。
         warnings.simplefilter("ignore")
@@ -190,20 +191,26 @@ class DeepAgentsSession:
                     delta = _text_of(getattr(msg, "content", ""))
                     if delta:
                         yield emit(SessionEvent(type="text_delta", text=delta))
-                    # 工具调用开始 + 累积 args（tool_call_chunks 分片到达）
+                    # 工具调用：按 index 累积 args（续传分片只有 index+args、无 id/name；
+                    # 用 id 当键会丢续传片 → 大 figure 拼不全 → 前端卡"绘制中…"）。
                     for tc in getattr(msg, "tool_call_chunks", None) or []:
+                        idx = tc.get("index")
+                        cid = tc.get("id")
+                        key = idx if idx is not None else (cid or tc.get("name"))
+                        if key is None:
+                            continue
+                        args_buf[key] = args_buf.get(key, "") + (tc.get("args") or "")
+                        if cid:
+                            id_to_key[cid] = key
                         name = tc.get("name")
-                        tcid = tc.get("id") or name
-                        if tcid is not None:
-                            args_buf[tcid] = args_buf.get(tcid, "") + (tc.get("args") or "")
-                        if name and tcid not in started_tools:
-                            started_tools.add(tcid)
+                        if name and cid and cid not in started_tools:
+                            started_tools.add(cid)
                             yield emit(SessionEvent(
-                                type="tool_start", tool_name=name, tool_call_id=str(tcid)))
-                    # 工具结果：附完整 args（供前端生成式渲染，如 plot 内联出图）
+                                type="tool_start", tool_name=name, tool_call_id=str(cid)))
+                    # 工具结果：按 真id→累积键 取回完整 args（供前端生成式渲染，如 plot 内联出图）
                     if kind == "ToolMessage":
                         tcid = getattr(msg, "tool_call_id", "")
-                        raw = args_buf.get(tcid, "")
+                        raw = args_buf.get(id_to_key.get(tcid, tcid), "")
                         try:
                             parsed = json.loads(raw) if raw else {}
                         except (ValueError, TypeError):
