@@ -198,10 +198,12 @@ class DeepAgentsSession:
                             args_buf[tcid] = args_buf.get(tcid, "") + (tc.get("args") or "")
                         if name and tcid not in started_tools:
                             started_tools.add(tcid)
-                            yield emit(SessionEvent(type="tool_start", tool_name=name))
+                            yield emit(SessionEvent(
+                                type="tool_start", tool_name=name, tool_call_id=str(tcid)))
                     # 工具结果：附完整 args（供前端生成式渲染，如 plot 内联出图）
                     if kind == "ToolMessage":
-                        raw = args_buf.get(getattr(msg, "tool_call_id", ""), "")
+                        tcid = getattr(msg, "tool_call_id", "")
+                        raw = args_buf.get(tcid, "")
                         try:
                             parsed = json.loads(raw) if raw else {}
                         except (ValueError, TypeError):
@@ -209,6 +211,7 @@ class DeepAgentsSession:
                         yield emit(SessionEvent(
                             type="tool_end",
                             tool_name=getattr(msg, "name", ""),
+                            tool_call_id=str(tcid),
                             is_error=getattr(msg, "status", "") == "error",
                             data={"args": parsed} if isinstance(parsed, dict) else {},
                         ))

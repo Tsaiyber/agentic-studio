@@ -520,23 +520,29 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
                     capabilities=fp.get("capabilities"), corpus=fp.get("corpus"),
                 )
                 mid = f"{inp.run_id}-m"
-                tc = {"id": None, "n": 0}
+                # 引擎 tool_call_id → agui id 映射：多工具时 tool_end 的 args 才不会错挂
+                id_map: dict[str, str] = {}
+                n = 0
+                last = ""
                 async for ev in holder.engine.aprompt(text):
                     if ev.type == "text_delta":
                         yield enc.encode(TextMessageChunkEvent(
                             message_id=mid, role="assistant", delta=ev.text))
                     elif ev.type == "tool_start":
-                        tc["n"] += 1
-                        tc["id"] = f"{inp.run_id}-tc{tc['n']}"
+                        n += 1
+                        aid = f"{inp.run_id}-tc{n}"
+                        if ev.tool_call_id:
+                            id_map[ev.tool_call_id] = aid
+                        last = aid
                         yield enc.encode(ToolCallStartEvent(
-                            tool_call_id=tc["id"], tool_call_name=ev.tool_name or "tool"))
+                            tool_call_id=aid, tool_call_name=ev.tool_name or "tool"))
                     elif ev.type == "tool_end":
-                        tcid = tc["id"] or f"{inp.run_id}-tc0"
+                        aid = id_map.get(ev.tool_call_id) or last or f"{inp.run_id}-tc0"
                         args = (ev.data or {}).get("args")
                         if args:   # 完整 args → 供前端生成式渲染（如 plot 内联出图）
                             yield enc.encode(ToolCallArgsEvent(
-                                tool_call_id=tcid, delta=json.dumps(args, ensure_ascii=False)))
-                        yield enc.encode(ToolCallEndEvent(tool_call_id=tcid))
+                                tool_call_id=aid, delta=json.dumps(args, ensure_ascii=False)))
+                        yield enc.encode(ToolCallEndEvent(tool_call_id=aid))
                     elif ev.type == "error":
                         yield enc.encode(RunErrorEvent(message=ev.text or "error"))
                         return

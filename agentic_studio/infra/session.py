@@ -35,6 +35,7 @@ class SessionEvent:
     type: EventType
     text: str = ""  # text_delta 的增量；error 的消息
     tool_name: str = ""  # tool_start / tool_end
+    tool_call_id: str = ""  # tool_start / tool_end：关联同一次调用（多工具时按它配对 args）
     is_error: bool = False  # tool_end
     data: dict[str, Any] = field(default_factory=dict)
 

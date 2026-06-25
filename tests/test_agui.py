@@ -55,6 +55,59 @@ def test_agui_streams_agui_events(tmp_path):
     assert "RUN_FINISHED" in body                              # agent_end → run finished
 
 
+class _FakeEngineMulti:
+    """并行多工具同回合（starts 都在 ends 前）：plot 先启动、run_python 后启动。
+    旧实现用单一共享 id → plot 的 figure 会错挂到后启动的 run_python；本例正是复现点。"""
+
+    async def aprompt(self, text: str):
+        yield SessionEvent(type="tool_start", tool_name="plot", tool_call_id="P")
+        yield SessionEvent(type="tool_start", tool_name="run_python", tool_call_id="R")
+        yield SessionEvent(type="tool_end", tool_name="plot", tool_call_id="P",
+                           data={"args": {"figure": {"data": [{"type": "scatter3d"}]}}})
+        yield SessionEvent(type="tool_end", tool_name="run_python", tool_call_id="R",
+                           data={"args": {"code": "print(1)"}})
+        yield SessionEvent(type="agent_end")
+
+
+def test_agui_multi_tool_args_mapped_to_correct_call(tmp_path):
+    """回归：多工具时 plot 的 figure 必须挂到 plot 调用，而非错挂到先启动的 run_python。"""
+    import json
+
+    from fastapi.testclient import TestClient
+
+    app = _app(tmp_path)
+
+    class _H(_FakeHolder):
+        def __init__(self) -> None:
+            self.engine = _FakeEngineMulti()
+            self.capabilities = []
+            self.model = "m"
+
+    app.state.manager.open = lambda *a, **k: _H()
+    body = TestClient(app).post(
+        "/agui", json=_body("s1", "画图"), headers={"Accept": "text/event-stream"}
+    ).text
+    events = []
+    for line in body.splitlines():
+        if line.startswith("data:"):
+            try:
+                events.append(json.loads(line[5:].strip()))
+            except ValueError:
+                pass
+
+    def _id(e):
+        return e.get("toolCallId") or e.get("tool_call_id")
+
+    def _name(e):
+        return e.get("toolCallName") or e.get("tool_call_name")
+
+    plot_start = next(e for e in events
+                      if e.get("type") == "TOOL_CALL_START" and _name(e) == "plot")
+    fig_args = next(e for e in events
+                    if e.get("type") == "TOOL_CALL_ARGS" and "scatter3d" in (e.get("delta") or ""))
+    assert _id(fig_args) == _id(plot_start)   # figure 挂到 plot 的调用 id，不串到 run_python
+
+
 def test_skills_lists_units_by_kind(tmp_path):
     from fastapi.testclient import TestClient
     client = TestClient(_app(tmp_path))
