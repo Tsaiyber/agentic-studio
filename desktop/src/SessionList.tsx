@@ -10,9 +10,11 @@ interface Sess {
 export function SessionList({
   active,
   onSelect,
+  disabled = false,
 }: {
   active: string;
   onSelect: (id: string, title: string) => void;
+  disabled?: boolean; // #1 运行中锁定（不可切/建会话）
 }) {
   const [list, setList] = useState<Sess[]>([]);
 
@@ -42,11 +44,11 @@ export function SessionList({
     <aside className="panel left">
       <div className="sec-h" style={{ marginTop: 0 }}>
         会话
-        <button className="mini" onClick={create} title="新会话">
+        <button className="mini" onClick={create} disabled={disabled} title="新会话">
           ＋
         </button>
       </div>
-      <ul className="tree">
+      <ul className="tree" style={disabled ? { opacity: 0.5, pointerEvents: "none" } : undefined}>
         {list.map((s) => (
           <li
             key={s.session_id}

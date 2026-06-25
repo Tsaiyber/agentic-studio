@@ -20,7 +20,13 @@ const prefixLines = (s: string, p: string): string =>
     .map((l) => p + l)
     .join("\n");
 
-// 工具参数：edit 类显示简易 diff；单一显著参数直接显示；其余折叠 JSON。
+// 一行摘要：取最显著的参数（命令/路径/查询）作收起态预览。
+function summaryOf(a: Record<string, unknown>): string {
+  const v = a.command ?? a.file_path ?? a.path ?? a.query ?? a.pattern ?? a.description;
+  return typeof v === "string" ? v : "";
+}
+
+// 工具参数（展开态）：edit 类 diff；单一显著参数直显；其余 JSON。
 function ToolArgs({ args }: { args: Record<string, unknown> }) {
   if (typeof args.old_string === "string" && typeof args.new_string === "string") {
     return (
@@ -35,44 +41,32 @@ function ToolArgs({ args }: { args: Record<string, unknown> }) {
   if (typeof primary === "string" && Object.keys(args).length <= 2) {
     return <pre className="tool-arg-line">{primary}</pre>;
   }
+  return <pre className="tool-args-json">{JSON.stringify(args, null, 2)}</pre>;
+}
+
+// 通配工具卡（可折叠，#2）：收起=名+一行摘要+状态；展开=参数+结果。默认收起。
+function ToolCard({ name, args, result }: { name: string; args: unknown; result?: string }) {
+  const done = result != null;
+  const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+  const sum = summaryOf(a);
   return (
-    <details className="tool-args">
-      <summary>参数</summary>
-      <pre>{JSON.stringify(args, null, 2)}</pre>
+    <details className="tool-card">
+      <summary className="tool-card-head">
+        <span className="tool-name">{name}</span>
+        {sum && <span className="tool-sum">{sum}</span>}
+        <span className={`tool-status ${done ? "done" : "run"}`}>{done ? "✓" : "运行中…"}</span>
+      </summary>
+      {Object.keys(a).length > 0 && <ToolArgs args={a} />}
+      {done && result !== "" && (
+        <div className="tool-result">
+          <pre>{result}</pre>
+        </div>
+      )}
     </details>
   );
 }
 
-// 通配工具卡：任意 tool call 结构化渲染（名 / 状态 / 参数 / 结果）。
-function ToolCard({
-  name,
-  args,
-  result,
-}: {
-  name: string;
-  args: unknown;
-  result?: string;
-}) {
-  const done = result != null;
-  const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
-  return (
-    <div className="tool-card">
-      <div className="tool-card-head">
-        <span className="tool-name">{name}</span>
-        <span className={`tool-status ${done ? "done" : "run"}`}>{done ? "✓" : "…"}</span>
-      </div>
-      {Object.keys(a).length > 0 && <ToolArgs args={a} />}
-      {done && result !== "" && (
-        <details className="tool-result">
-          <summary>结果</summary>
-          <pre>{result}</pre>
-        </details>
-      )}
-    </div>
-  );
-}
-
-// 子 agent 委派（deepagents 的 task 工具）→ 专用卡片（P4，区别于普通工具）。
+// 子 agent 委派（task 工具）→ 专用可折叠卡（#2 + P4）。
 function SubAgentCard({
   args,
   result,
@@ -82,21 +76,21 @@ function SubAgentCard({
 }) {
   const done = result != null;
   return (
-    <div className="subagent-card">
-      <div className="subagent-head">
+    <details className="subagent-card">
+      <summary className="subagent-head">
         <span className="subagent-badge">
           子 agent{args?.subagent_type ? ` · ${args.subagent_type}` : ""}
         </span>
-        <span className={`tool-status ${done ? "done" : "run"}`}>{done ? "✓" : "…"}</span>
-      </div>
+        {args?.description && <span className="tool-sum">{args.description}</span>}
+        <span className={`tool-status ${done ? "done" : "run"}`}>{done ? "✓" : "运行中…"}</span>
+      </summary>
       {args?.description && <div className="subagent-task">{args.description}</div>}
       {done && result !== "" && (
-        <details className="tool-result">
-          <summary>子 agent 结果</summary>
+        <div className="tool-result">
           <pre>{result}</pre>
-        </details>
+        </div>
       )}
-    </div>
+    </details>
   );
 }
 
@@ -105,12 +99,10 @@ export const subAgentRenderer = defineToolCallRenderer({
   args: z
     .object({ description: z.string().optional(), subagent_type: z.string().optional() })
     .passthrough(),
-  render: ({ args, result }) => (
-    <SubAgentCard args={args} result={result as string | undefined} />
-  ),
+  render: ({ args, result }) => <SubAgentCard args={args} result={result as string | undefined} />,
 });
 
-// 通配渲染器（name:"*"）：除 plot/task 外的所有工具走结构化卡片。
+// 通配渲染器（name:"*"）：除 plot/task 外的所有工具走可折叠结构化卡片。
 export const toolCardRenderer = defineToolCallRenderer({
   name: "*",
   render: ({ name, args, result }) => (

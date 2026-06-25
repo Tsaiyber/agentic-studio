@@ -61,6 +61,7 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
   flex: 1; color: var(--muted); font-size: 12px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.run-dot { color: var(--accent); font-size: 11px; font-weight: 600; flex-shrink: 0; }
 .cols { flex: 1; min-height: 0; display: grid; }
 
 .panel { min-height: 0; min-width: 0; overflow: auto; display: flex; flex-direction: column; }
@@ -159,18 +160,23 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .dt { display: block; max-height: 55vh; overflow: auto; }
 .inline-plot { min-height: 300px; margin: 8px 0; border: 1px solid var(--line); padding: 6px; background: var(--panel); }
 
-/* ── 工具卡（P3·通配渲染）── */
+/* ── 工具卡（P3 通配 + #2 可折叠）── */
 .tool-card { border: 1px solid var(--line-2); margin: 6px 0; font-size: 12px; }
-.tool-card-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 5px 9px; border-bottom: 1px solid var(--line-2); background: var(--panel-2);
+.tool-card-head, .subagent-head {
+  display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none;
+  padding: 5px 9px; background: var(--panel-2); user-select: none;
 }
+.tool-card-head::-webkit-details-marker, .subagent-head::-webkit-details-marker { display: none; }
+.tool-card-head::before, .subagent-head::before { content: "▸"; color: var(--muted); font-size: 9px; }
+.tool-card[open] > .tool-card-head::before, .subagent-card[open] > .subagent-head::before { content: "▾"; }
+.tool-card[open] > .tool-card-head { border-bottom: 1px solid var(--line-2); }
+.subagent-card[open] > .subagent-head { border-bottom: 1px dashed var(--line-2); }
 .tool-name { font-weight: 700; letter-spacing: 0.03em; }
-.tool-status { color: var(--muted); font-size: 11px; }
+.tool-sum { flex: 1; min-width: 0; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-status { color: var(--muted); font-size: 11px; margin-left: auto; flex-shrink: 0; }
 .tool-status.done { color: var(--fg); }
-.tool-args summary, .tool-result summary { cursor: pointer; color: var(--muted); font-size: 11px; padding: 4px 9px; }
-.tool-card pre { white-space: pre-wrap; word-break: break-word; margin: 0; font-size: 11.5px; max-height: 40vh; overflow: auto; }
-.tool-args pre, .tool-result pre { padding: 0 9px 8px; }
+.tool-card pre, .subagent-card pre { white-space: pre-wrap; word-break: break-word; margin: 0; font-size: 11.5px; max-height: 40vh; overflow: auto; }
+.tool-result pre, .tool-args-json { padding: 6px 9px; }
 .tool-arg-line { padding: 7px 9px; color: var(--fg); }
 .tool-arg-path { padding: 6px 9px 2px; color: var(--muted); font-size: 11px; }
 .tool-diff { padding: 4px 9px 8px; }
@@ -178,13 +184,9 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .diff-old { border-left: 2px solid var(--err); }
 .diff-new { border-left: 2px solid var(--ok); }
 
-/* ── 子 agent 卡（P4，虚线彩边表"委派"，字仍黑白）── */
+/* ── 子 agent 卡（P4 虚线彩边 + #2 可折叠）── */
 .subagent-card { border: 1px dashed var(--accent); margin: 6px 0; font-size: 12px; }
-.subagent-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 5px 9px; border-bottom: 1px dashed var(--line-2);
-}
-.subagent-badge { font-weight: 700; letter-spacing: 0.04em; }
+.subagent-badge { font-weight: 700; letter-spacing: 0.04em; flex-shrink: 0; }
 .subagent-task { padding: 7px 9px; color: var(--fg); white-space: pre-wrap; word-break: break-word; }
 
 /* ── 资源（modal 内）── */

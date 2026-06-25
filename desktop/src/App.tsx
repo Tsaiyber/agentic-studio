@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ChatPane } from "./ChatPane";
 import { type Cmd, CommandPalette } from "./CommandPalette";
@@ -16,6 +16,17 @@ export default function App() {
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [running, setRunning] = useState(false); // #1 当前会话 agent 是否在跑
+  const runningRef = useRef(false);
+  const setRun = (b: boolean) => {
+    runningRef.current = b;
+    setRunning(b);
+  };
+  const switchSession = (id: string, t: string) => {
+    if (runningRef.current) return; // #1 运行中不切会话
+    setActive(id);
+    setTitle(t);
+  };
 
   useEffect(() => {
     applyTheme(getTheme());
@@ -34,6 +45,7 @@ export default function App() {
   }, []);
 
   const newSession = () => {
+    if (runningRef.current) return; // #1 运行中不起新会话
     const id = crypto.randomUUID().slice(0, 8);
     fetch(`${ENGINE}/sessions`, {
       method: "POST",
@@ -98,6 +110,7 @@ export default function App() {
         </button>
         <span className="brand">Agentic Studio</span>
         <span className="cur">{title}</span>
+        {running && <span className="run-dot" title="agent 运行中，暂不可切换会话">● 运行中…</span>}
         <button
           className={`mini ${rightOpen ? "on" : ""}`}
           onClick={() => setRightOpen((v) => !v)}
@@ -122,15 +135,9 @@ export default function App() {
         }}
       >
         {leftOpen && (
-          <SessionList
-            active={active}
-            onSelect={(id, t) => {
-              setActive(id);
-              setTitle(t);
-            }}
-          />
+          <SessionList active={active} onSelect={switchSession} disabled={running} />
         )}
-        <ChatPane sessionId={active} />
+        <ChatPane sessionId={active} onRunningChange={setRun} />
         {rightOpen && <DataPanel sessionId={active} />}
       </div>
 
@@ -144,10 +151,7 @@ export default function App() {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         actions={commands}
-        onSelectSession={(id, t) => {
-          setActive(id);
-          setTitle(t);
-        }}
+        onSelectSession={switchSession}
       />
     </div>
   );
