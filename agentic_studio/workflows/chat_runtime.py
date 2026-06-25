@@ -431,11 +431,11 @@ def make_plot_tools(skills_root, workspace, model_spec, closers, *, full_body=Tr
 
     @tool
     def plot(figure: dict) -> str:
-        """在对话里绘制一张图。figure = Plotly 图规格 dict：
-        {"data": [{"type": "bar"|"scatter"|"line"|"pie", "x": [...], "y": [...], "name": "..."}],
-         "layout": {"title": "..."}}。
-        例：plot({"data": [{"type": "bar", "x": ["2020", "2021"], "y": [3, 5]}],
-                 "layout": {"title": "趋势"}})。图由前端渲染，无需写文件。"""
+        """在对话里绘制一张可交互图（前端 react-plotly 内联渲染，无需写文件）。
+        figure = Plotly 图规格 dict。2D：type 取 bar/scatter/line/pie（带 x/y）；
+        3D：type 取 scatter3d/mesh3d/surface（带 x/y/z，layout.scene 配坐标轴标题）。
+        例：plot({"data":[{"type":"bar","x":["A","B"],"y":[3,5]}]})。
+        必须真的调用本工具图才会出现；不要只在文字里说"上图/下图"。"""
         n = len(figure.get("data", [])) if isinstance(figure, dict) else 0
         return f"已在对话中绘制（{n} 条数据系列）。"
 
