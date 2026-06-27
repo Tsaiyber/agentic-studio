@@ -251,6 +251,12 @@ def write_section(
         cc = cite_check(text, valid_ids)
         ungrounded = number_check(text, ev_texts)
 
+    # 数字正向核验（PCN 表现层）：一次 mark_numbers 同时得"已核验/总数"与未通过子集，
+    # 供交付物展示"已核验 N/M 个数字"的证明（不只是 flag 坏的）。
+    marks = mark_numbers(text, ev_texts)
+    ungrounded = [(t, s) for t, s, ok in marks if not ok]
+    numbers_verified = len(marks) - len(ungrounded)
+
     # ── 确定性自检 → 判断队列条目（仅修复后仍存活的违例）──
     items: list[JudgmentItem] = []
     for d in cc["dangling"]:
@@ -304,7 +310,9 @@ def write_section(
             if on_event:
                 on_event("verify", {"section": sid, "verdict": verdict, "claim": claim[:28]})
     stats = {"word_count": wc, "target": target, "verified": verified,
-             "ungrounded_numbers": len(ungrounded), "repair_rounds": repair_rounds, **cc}
+             "ungrounded_numbers": len(ungrounded),
+             "numbers_total": len(marks), "numbers_verified": numbers_verified,
+             "repair_rounds": repair_rounds, **cc}
     if on_event:
         on_event("done", {"section": sid, "wc": wc, "dangling": cc["dangling"],
                           "items": len(items)})
