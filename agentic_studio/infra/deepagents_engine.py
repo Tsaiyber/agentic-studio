@@ -117,6 +117,9 @@ class DeepAgentsSession:
         self.inbox = Inbox()
         # 工具人审闸：常驻中间件，默认透明（gated_tools 空时全放行）；UI 按回合设 approver。
         self.approval_gate = ApprovalGate()
+        # 上下文管理：deepagents 默认已挂 SummarizationMiddleware（trigger 按模型窗口
+        # fraction 0.85 自适应、兜底 tokens 170k）+ tool-args 截断，故 P1 的"自动压缩+大结果
+        # 处理"已覆盖；此处只加我们自己的软中断/审闸（同名会与默认冲突，勿重复挂 Summarization）。
         self._agent = create_deep_agent(
             model=resolve_model(model),
             backend=self._backend,

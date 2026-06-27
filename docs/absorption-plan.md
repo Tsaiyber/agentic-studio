@@ -20,7 +20,7 @@
 |---|---|---|
 | **PCN** | 直击护城河：数字=claim 绑定 token，**渲染层逐数对源机检 + fail-closed**。是我们 `number_check` 的形式化+实现 | ⭐ 最对位，先吸收 |
 | **PydanticAI** | 独立收敛出和我们一样的 **capability=可组合单元** 模型 + Harness + AG-UI + HITL + durable | ⭐ 思路最像；战略**已定 B·部分采纳**（借设计+单点 eval/durable，不迁移；见 §3） |
-| **deepagents `SummarizationMiddleware` / letta** | 上下文当一等资源（压缩/驱逐/分级内存）。补我们最大的工程债 | 必修债，低成本 |
+| **deepagents `SummarizationMiddleware` / letta** | 上下文当一等资源（压缩/驱逐/分级内存） | ✅ **已核实 deepagents 默认就有**（自适应压缩+tool-args 截断），P1 降级为"按需 tune"（见 §2/P1） |
 | **DBOS** | 持久化 run 语义（每步检查点 + 可查询/暂停/恢复/从某步重启） | 借**语义**、不借 Postgres（形态冲突） |
 | **MiniCheck** | 文本 claim 对源核验（小模型达 GPT-4） | 依赖 deferred 的非结构化 grounding，**later** |
 
@@ -40,15 +40,15 @@
 - **验收**：一份简报里每个数都有 verified/unverified 标记；故意改错一个数 → 标 unverified；单测覆盖各 policy。
 - **工时/风险**：中。风险低（核验器小、纯函数）；难点在"叙述数字 ↔ claim"的绑定设计（可先覆盖图表/表格的数，再扩到正文）。
 
-### P1 · 上下文管理 —— 必修工程债【成本最低，治长任务膨胀】
-- **来源**：deepagents 自带 `SummarizationMiddleware` + filesystem 大结果驱逐（Yuxi 同栈用法）；letta 给设计思路。
-- **现状**：无自动压缩、无大 tool result 卸载 → 长任务（几十次 run_python + 多图）context 必膨胀。
-- **改法**：
-  1. 查 `infra/deepagents_engine.py` 如何建 agent、能否挂 middleware。
-  2. 挂 `SummarizationMiddleware`（token 阈值触发、留最近 N 条）+ 大 tool result 驱逐到 VFS。
-  3. letta 的"可编辑 core memory"更重，**先不做**。
-- **验收**：构造超阈值长会话，context 稳定不爆；大工具输出落 VFS 不进 prompt。
-- **工时/风险**：低-中（多为配置/接线）。风险低。
+### P1 · 上下文管理 —— ✅ 已由 deepagents 默认覆盖（2026-06-28 核实，计划修正）
+- **核实结果（推翻原判断）**：`create_deep_agent` **默认就挂** `SummarizationMiddleware`——`trigger`
+  按模型上下文窗口 **fraction 0.85 自适应**（兜底 `tokens 170k`）、`keep` + **tool-args 截断**（大工具
+  结果也已处理）。即"自动压缩 + 大结果处理"两块**本就有**；原计划"我们几乎为零"判断**有误**。
+- **结论**：P1 主体**无需新建**。引擎 middleware 只加软中断/审闸即可（**勿再挂 Summarization**，同名会
+  触发 langchain "duplicate middleware" 报错——已在 `deepagents_engine.py` 注释标明，防再踩）。
+- **剩余（可选·降级 deferred）**：若某模型默认阈值不合适需 tune `trigger/keep`——create_deep_agent 顶层
+  不暴露，要走 deepagents harness profile 的 `excluded_middleware` 丢默认 + 挂自定义。默认已自适应，**观察到
+  具体问题再做**。letta 的"可编辑 core memory"更重，不做。
 
 ### P2 · 组合代数兑现 —— 了断赌注（PydanticAI 镜照）【先 study，不迁移】
 - **来源**：`../pydantic-ai`（`capabilities`/`harness`）。
@@ -97,8 +97,9 @@ PydanticAI 对齐到"几乎是我们但更成熟"，曾在三者间权衡：
 
 ## 5. 建议执行顺序
 
-1. **P0 PCN 数字护栏**（护城河、增量小、与战略无关）→ 立刻可做。
-2. **P1 上下文管理**（治长任务痛点、成本最低）→ 与 P0 并行。
-3. **P2 PydanticAI 镜照 study** → 按 §3 已定的 **B** 落地（镜照重构 unit + 评估 eval/durable 单点引入）。
+1. **P0 PCN 数字护栏**【进行中】：✅ 后端已落（PCN 核验器 + `mark_numbers` 表现层 + `number_check`
+   收敛，已提交·测试绿）；⏳ 待做：grounded-write/render_chart 绑 claim + 前端渲染 ✓/⚠ 标记。
+2. ~~P1 上下文管理~~ → ✅ **已由 deepagents 默认覆盖**（见 §2/P1），仅"按需 tune"deferred。
+3. **P2 PydanticAI 镜照 study** → 按 §3 已定 **B** 落地（镜照重构 unit + 评估 eval/durable 单点引入）。
 4. **P3 swarm 持久化 run**。
 5. Later：MiniCheck / 非结构化 grounding。
