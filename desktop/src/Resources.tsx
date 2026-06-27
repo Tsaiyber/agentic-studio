@@ -2,13 +2,26 @@ import { useCallback, useEffect, useState } from "react";
 
 const ENGINE = "http://127.0.0.1:8765";
 
+type MountKind = "folder" | "file" | "remote";
+interface Mount {
+  prefix: string;
+  target: string;
+  kind: MountKind;
+}
 interface ResState {
-  mounts: { prefix: string; target: string }[];
+  mounts: Mount[];
   db: { alias: string; dsn: string }[];
   corpus: string | null;
 }
 
-// 组织 workspace：挂载/卸载资源（文件夹/文件、URL、git、postgres DSN），热加载、对话不断。
+// 分类元信息（标签 + 角标），角标沿用 DataPanel 的 [..] 风格、不引氛围色（调性：彩色只给边框）。
+const KIND: Record<MountKind, { label: string; tag: string }> = {
+  folder: { label: "文件夹", tag: "[dir]" },
+  file: { label: "文件", tag: "[file]" },
+  remote: { label: "链接 / 远程", tag: "[link]" },
+};
+
+// 组织 workspace：分类管理文件夹/文件/链接·git/数据库/语料，热加载、对话不断。
 export function Resources({ sessionId }: { sessionId: string }) {
   const [res, setRes] = useState<ResState | null>(null);
   const [src, setSrc] = useState("");
@@ -20,7 +33,7 @@ export function Resources({ sessionId }: { sessionId: string }) {
     fetch(`${ENGINE}/sessions/${sessionId}/resources`)
       .then((r) => r.json())
       .then(setRes)
-      .catch(() => {});
+      .catch(() => setErr("读取资源失败（确认引擎在跑）"));
   }, [sessionId]);
   useEffect(refresh, [refresh]);
 
@@ -53,17 +66,48 @@ export function Resources({ sessionId }: { sessionId: string }) {
     })
       .then((r) => r.json())
       .then(setRes)
-      .catch(() => {})
+      .catch(() => setErr("卸载失败"))
       .finally(() => setBusy(false));
   };
 
-  const empty = res && !res.mounts.length && !res.db.length;
+  const group = (k: MountKind) => (res?.mounts ?? []).filter((m) => m.kind === k);
+  const total =
+    (res?.mounts.length ?? 0) + (res?.db.length ?? 0) + (res?.corpus ? 1 : 0);
+
+  const Item = ({ prefix, target }: { prefix: string; target: string }) => (
+    <div className="unit" key={prefix}>
+      <div className="unit-name">
+        <span className="unit-prefix">{prefix}</span>
+        <button className="mini" title="卸载" onClick={() => remove(prefix)}>
+          ✕
+        </button>
+      </div>
+      <div className="unit-desc" title={target}>{target}</div>
+    </div>
+  );
+
+  const Section = ({ kind }: { kind: MountKind }) => {
+    const items = group(kind);
+    if (!items.length) return null;
+    return (
+      <div className="res-group">
+        <div className="res-group-h">
+          <span className="res-tag">{KIND[kind].tag}</span> {KIND[kind].label}
+          <span className="res-count">{items.length}</span>
+        </div>
+        {items.map((m) => (
+          <Item key={m.prefix} prefix={m.prefix} target={m.target} />
+        ))}
+      </div>
+    );
+  };
+
   return (
     <div className="res">
       <div className="sec-h" style={{ marginTop: 0 }}>组织 workspace · 资源</div>
       <div className="res-add">
         <input
-          placeholder="文件夹/文件 · URL · git · postgres DSN"
+          placeholder="文件夹 / 文件 · http(s) 链接 · git · postgres DSN"
           value={src}
           onChange={(e) => setSrc(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && add()}
@@ -79,31 +123,50 @@ export function Resources({ sessionId }: { sessionId: string }) {
             {busy ? "…" : "挂载"}
           </button>
         </div>
+        <div className="res-hint dim">粘贴本地路径 / 链接 / git / DSN，自动识别并归类</div>
       </div>
+
       {err && <div className="status err">{err}</div>}
-      {res?.mounts.map((m) => (
-        <div className="unit" key={m.prefix}>
-          <div className="unit-name">
-            {m.prefix}
-            <button className="mini" onClick={() => remove(m.prefix)}>
-              ✕
-            </button>
-          </div>
-          <div className="unit-desc">{m.target}</div>
-        </div>
-      ))}
-      {res?.db.map((d) => (
-        <div className="unit" key={d.alias}>
-          <div className="unit-name">
-            /db/{d.alias}
-            <button className="mini" onClick={() => remove(`/db/${d.alias}`)}>
-              ✕
-            </button>
-          </div>
-          <div className="unit-desc">{d.dsn}</div>
-        </div>
-      ))}
-      {empty && <div className="dim">（未挂资源——挂个文件夹/DB 试试）</div>}
+
+      {!res && <div className="dim">加载中…</div>}
+
+      {res && (
+        <>
+          <Section kind="folder" />
+          <Section kind="file" />
+          <Section kind="remote" />
+          {res.db.length > 0 && (
+            <div className="res-group">
+              <div className="res-group-h">
+                <span className="res-tag">[db]</span> 数据库
+                <span className="res-count">{res.db.length}</span>
+              </div>
+              {res.db.map((d) => (
+                <div className="unit" key={d.alias}>
+                  <div className="unit-name">
+                    <span className="unit-prefix">/db/{d.alias}</span>
+                    <button className="mini" title="卸载" onClick={() => remove(`/db/${d.alias}`)}>
+                      ✕
+                    </button>
+                  </div>
+                  <div className="unit-desc" title={d.dsn}>{d.dsn}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          {res.corpus && (
+            <div className="res-group">
+              <div className="res-group-h">
+                <span className="res-tag">[corpus]</span> 语料（只读）
+              </div>
+              <div className="unit">
+                <div className="unit-desc" title={res.corpus}>{res.corpus}</div>
+              </div>
+            </div>
+          )}
+          {total === 0 && <div className="dim">（未挂资源——挂个文件夹 / DB 试试）</div>}
+        </>
+      )}
     </div>
   );
 }

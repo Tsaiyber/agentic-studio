@@ -218,6 +218,17 @@ def _mask_dsn(dsn: str) -> str:
     return _DSN_PW.sub(r"\1***\2", dsn)
 
 
+def _mount_kind(target: str, loaded_root: Path) -> str:
+    """挂载项类型（供 UI 分组）：在 workspace/loaded 下=远程(拉取)；否则本地文件夹/文件。"""
+    p = Path(target)
+    try:
+        if str(p.resolve()).startswith(str(loaded_root.resolve())):
+            return "remote"
+    except (OSError, ValueError):
+        pass
+    return "file" if p.is_file() else "folder"
+
+
 class CreateSession(BaseModel):
     session_id: str
     title: str = ""
@@ -354,8 +365,12 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
     def list_resources(sid: str) -> dict:
         """该会话已挂资源：挂载点 + DB alias（口令脱敏）+ corpus。"""
         spec = mgr.open(_safe_sid(sid)).spec
+        loaded = Path(mgr.workspace_for(_safe_sid(sid))) / "loaded"
         return {
-            "mounts": [{"prefix": k, "target": v} for k, v in spec.mounts.items()],
+            "mounts": [
+                {"prefix": k, "target": v, "kind": _mount_kind(v, loaded)}
+                for k, v in spec.mounts.items()
+            ],
             "db": [{"alias": a, "dsn": _mask_dsn(d)} for a, d in spec.db_specs],
             "corpus": spec.corpus_dir,
         }
