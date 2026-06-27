@@ -14,6 +14,7 @@ from typing import Any
 
 from agentic_studio import prompts
 from agentic_studio.core.judgment import JudgmentItem
+from agentic_studio.grounding import matches_any
 from agentic_studio.infra.llm import get_chat_model
 
 _CJK = re.compile(r"[一-鿿]")
@@ -49,25 +50,26 @@ def cite_check(text: str, valid_ids: list[str]) -> dict:
     }
 
 
-def number_check(text: str, evidence_texts: list[str]) -> list[tuple[str, str]]:
-    """确定性数字护栏：正文里的载荷数字必须**逐字**出现在本节证据中。
+# 严格数字护栏的匹配口径：数值精确相等（= 旧 float 相等：1.20==1.2，但四舍五入/编造照抓）。
+# PCN 把 policy 显式化——将来某个数若允许四舍五入，可按 claim 单独声明更宽 policy（不动默认严格）。
+_STRICT_NUM_POLICY = {"type": "tolerance", "tolerance": 0.0}
 
-    比 LLM verifier 更强的子集检查（零成本、100% 覆盖数字）：扩写改坏、
-    四舍五入、自行计算、年份误标全在此被抓。返回 [(数字token, 所在句)]。
+
+def mark_numbers(
+    text: str, evidence_texts: list[str], policy: dict | None = None
+) -> list[tuple[str, str, bool]]:
+    """逐数对源核验（PCN 表现层）：返回正文每个载荷数字的 (token, 所在句, verified)。
+
+    verified=True 即该数对得上本节证据中的某个真值（默认严格：数值精确相等）。供渲染层标
+    ✓/⚠（fail-closed：对不上即 unverified）；`number_check` 取其 unverified 子集。
     - 短整数（<3 位且无小数点）默认跳过（枚举噪声），**但带量纲单位的照核**（"21万亩"）。
     - 引用标记 [id]（可含数字）先剥掉再查。
-    - 容差：字符串相等 或 数值相等（1.20 vs 1.2）。
     """
+    pol = policy or _STRICT_NUM_POLICY
     ev_tokens: set[str] = set()
     for t in evidence_texts:
         ev_tokens.update(_NUM_TOKEN.findall(t or ""))
-    ev_floats: set[float] = set()
-    for t in ev_tokens:
-        try:
-            ev_floats.add(float(t))
-        except ValueError:
-            pass
-    bad: list[tuple[str, str]] = []
+    out: list[tuple[str, str, bool]] = []
     seen: set[str] = set()
     for sent in _SENT.findall(text or ""):
         plain = _CITE.sub("", sent)
@@ -75,18 +77,20 @@ def number_check(text: str, evidence_texts: list[str]) -> list[tuple[str, str]]:
             tok = m.group(0)
             load_bearing = ("." in tok or len(tok) >= 3
                             or plain[m.end():m.end() + 4].startswith(_UNITS))
-            if not load_bearing:
-                continue
-            if tok in ev_tokens or tok in seen:
-                continue
-            try:
-                if float(tok) in ev_floats:
-                    continue
-            except ValueError:
+            if not load_bearing or tok in seen:
                 continue
             seen.add(tok)
-            bad.append((tok, sent.strip()))
-    return bad
+            out.append((tok, sent.strip(), matches_any(tok, ev_tokens, pol)))
+    return out
+
+
+def number_check(text: str, evidence_texts: list[str]) -> list[tuple[str, str]]:
+    """确定性数字护栏：正文载荷数字必须对得上本节证据中的某个真值（详见 `mark_numbers`）。
+
+    比 LLM verifier 更强的子集检查（零成本、100% 覆盖数字）：扩写改坏、四舍五入、自行计算、
+    年份误标全在此被抓。返回未通过的 [(数字token, 所在句)]（= mark_numbers 的 unverified 子集）。
+    """
+    return [(tok, sent) for tok, sent, ok in mark_numbers(text, evidence_texts) if not ok]
 
 
 def _load_bearing(text: str, valid_ids: list[str]) -> list[tuple[str, list[str]]]:

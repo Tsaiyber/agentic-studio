@@ -1,6 +1,11 @@
 """写作微环确定性自检（count_words / cite_check / number_check）。"""
 
-from agentic_studio.infra.writing.compose import cite_check, count_words, number_check
+from agentic_studio.infra.writing.compose import (
+    cite_check,
+    count_words,
+    mark_numbers,
+    number_check,
+)
 
 
 def test_count_words_cjk_plus_english():
@@ -30,6 +35,18 @@ def test_number_check_catches_fabricated():
 def test_number_check_catches_rounding():
     bad = number_check("约486.5万亩。", EV)  # 486.47 被四舍五入 → 必须抓
     assert [t for t, _ in bad] == ["486.5"]
+
+
+def test_mark_numbers_per_number_verified():
+    # 表现层：每个载荷数字带 verified 标记（供渲染 ✓/⚠）；真值过、编造挂
+    text = "2020年486.47万亩，但编造值99999万亩。"
+    marks = {tok: ok for tok, _sent, ok in mark_numbers(text, EV)}
+    assert marks["486.47"] is True       # 对得上证据 → verified
+    assert marks["99999"] is False       # 对不上 → unverified（fail-closed）
+    # number_check 即 mark_numbers 的 unverified 子集
+    assert [t for t, _ in number_check(text, EV)] == [
+        t for t, _, ok in mark_numbers(text, EV) if not ok
+    ]
 
 
 def test_number_check_float_equal_tolerated():
