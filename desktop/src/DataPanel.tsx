@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -87,6 +87,27 @@ function MdImg({ sessionId, src, alt }: { sessionId: string; src?: string; alt?:
   return <img className="img-view" src={url} alt={alt ?? ""} />;
 }
 
+// 递归取 React children 的纯文本（用于识别 PCN 核验徽章）。
+function childText(node: unknown): string {
+  if (typeof node === "string") return node;
+  if (Array.isArray(node)) return node.map(childText).join("");
+  if (node && typeof node === "object" && "props" in node) {
+    return childText((node as { props: { children?: unknown } }).props.children);
+  }
+  return "";
+}
+
+// PCN 数字核验徽章（render_chart/grounded-write 产出的 blockquote）→ 样式化 callout：
+// 全核验=绿边、有未通过=红边。渲染层识别，不改源文、不做逐数脆匹配。
+function MdBlockquote({ children }: { children?: unknown }) {
+  const txt = childText(children);
+  if (txt.includes("数字核验")) {
+    const cls = txt.includes("未通过") ? "pcn-callout warn" : "pcn-callout ok";
+    return <div className={cls}>{children as ReactNode}</div>;
+  }
+  return <blockquote>{children as ReactNode}</blockquote>;
+}
+
 // 点卡放大 → 全窗 overlay 里的类型化查看器
 function Viewer({ kind, body, name, sessionId }: Opened & { sessionId: string }) {
   if (kind === "image") return <img className="img-view" src={body} alt={name} />;
@@ -99,6 +120,7 @@ function Viewer({ kind, body, name, sessionId }: Opened & { sessionId: string })
             img: ({ src, alt }) => (
               <MdImg sessionId={sessionId} src={typeof src === "string" ? src : undefined} alt={alt} />
             ),
+            blockquote: ({ children }) => <MdBlockquote>{children}</MdBlockquote>,
           }}
         >
           {body}
