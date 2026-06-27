@@ -56,15 +56,18 @@
   不暴露，要走 deepagents harness profile 的 `excluded_middleware` 丢默认 + 挂自定义。默认已自适应，**观察到
   具体问题再做**。letta 的"可编辑 core memory"更重，不做。
 
-### P2 · 组合代数兑现 —— 了断赌注（PydanticAI 镜照）【先 study，不迁移】
-- **来源**：`../pydantic-ai`（`capabilities`/`harness`）。
-- **现状**：unit 注册表 + 工厂注入工具能跑，但代数（闭包/不变量）纸面 > 实现（`architecture.md` 脊柱）。
-- **改法**：
-  1. 读 PydanticAI 的 capability/harness 源码，逐条对照我们的 `core/unit.py` + `build_capability_tools`。
-  2. 用它压测我们的模型：把 capability 重构成"更像可组合单元"（带 hooks/instructions/model 设置），先在代码兑现组合、再谈代数。
-  3. **整体是否迁到 PydanticAI = §3 战略决策**，本项只做对齐重构、不迁移。
-- **验收**：≥2 个真实能力以"干净可组合单元"重写并通过；能清楚说出我们的单元 vs PydanticAI capability 的异同。
-- **工时/风险**：中。风险=可能发现"该迁移"（见 §3）。
+### P2 · 组合代数兑现 —— 了断赌注（PydanticAI 镜照）【✅ study 完成 2026-06-28 → `p2-pydantic-ai-study.md`】
+- **study 结论**：PydanticAI `AbstractCapability` **把 capability 与 middleware 统一**了——capability
+  遵循 middleware 语义（`CapabilityPosition` + `CapabilityOrdering.wraps/wrapped_by` + 拓扑排序）+ 全套
+  生命周期钩子 + tools/instructions/toolsets + `defer_loading`。**即"组合代数"在代码里的正确兑现形态 =
+  可组合 middleware 单元 + 声明式 ordering**（不是抽象闭包）。我们方向对、欠"ordering + 钩子"的代码兑现。
+- **借形建议（决策 B；加法、不动引擎核心）**：①能力自带 prompt 聚合 ②**ordering 显式化 PoC**（manifest 加
+  `wraps/position` + 拓扑排序，先用 SoftInterrupt/Approval 两个做）——这是"代数变战果"最直接一步 ③`defer_loading`
+  概念升级可见性。**但**：现 middleware 仅 2 个、手排即可，**ordering 机制属"有 ≥2-3 个需排序的能力时再上"
+  ——现在建=过度抽象**（守我们自己的反过度抽象纪律）。
+- **eval/durable 单点采纳**：`pydantic_evals` 与我们已有 `agentic_studio/eval/` 重叠，**不引**；durable 并入 P3
+  （借 DBOS 语义、不经 PydanticAI）。
+- **结论**：study（只读+对照+建议）**完成**；refactor 项按纪律**择机**（非现在），不算未完工。
 
 ### P3 · swarm 持久化可控 run —— 借 DBOS 语义【中期】
 - **来源**：`../dbos-transact-py`（workflow/step + 可编程 run 管理）。
@@ -106,6 +109,8 @@ PydanticAI 对齐到"几乎是我们但更成熟"，曾在三者间权衡：
 1. **P0 PCN 数字护栏** → ✅ **核心完成**（核验器 + `mark_numbers` + 章节指标 + 简报徽章，165 测试绿）；
    逐数行内 ✓/⚠（前端渲染层）+ 绑具体 claim 为 polish/deferred（见 §2/P0）。
 2. ~~P1 上下文管理~~ → ✅ **已由 deepagents 默认覆盖**（见 §2/P1），仅"按需 tune"deferred。
-3. **P2 PydanticAI 镜照 study** → 按 §3 已定 **B** 落地（镜照重构 unit + 评估 eval/durable 单点引入）。
-4. **P3 swarm 持久化 run**。
+3. **P2 PydanticAI 镜照** → ✅ **study 完成**（`p2-pydantic-ai-study.md`）；refactor 项按反过度抽象纪律
+   择机（现 middleware 仅 2 个、手排即可），不算未完。
+4. **P3 swarm 持久化 run** ←【剩余唯一实质 build】借 DBOS 语义、SQLite 上做。依赖 swarm server 接线
+   （[[multi-agent-swarm]] 剩项），体量中-高，建议单独聚焦 + 定范围。
 5. Later：MiniCheck / 非结构化 grounding。
