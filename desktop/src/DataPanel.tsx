@@ -3,6 +3,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { ChartFromFile } from "./ChartFromFile";
+import { JudgmentQueue } from "./JudgmentQueue";
 
 // #5 懒加载 plotly（用到图才下载，缩小初始包）
 const PlotView = lazy(() => import("./PlotView").then((m) => ({ default: m.PlotView })));
@@ -180,6 +181,7 @@ export function DataPanel({ sessionId }: { sessionId: string }) {
 
   return (
     <aside className="panel right">
+      <JudgmentQueue sessionId={sessionId} />
       <div className="sec-h" style={{ marginTop: 0 }}>
         数据 · 产物
         <button className="mini" onClick={() => loadDir(cwd)} title="刷新">

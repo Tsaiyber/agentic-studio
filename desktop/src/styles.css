@@ -211,6 +211,24 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .unit-prefix { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ck { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px 0; cursor: pointer; }
 
+/* ── 判断队列（飞行员驾舱）── */
+.jq { border: 1px solid var(--line-2); margin: 0 0 10px; }
+.jq-head { display: flex; align-items: center; gap: 6px; padding: 6px 9px; cursor: pointer; font-size: 12px; list-style: none; background: var(--panel-2); }
+.jq-head::-webkit-details-marker { display: none; }
+.jq-head::before { content: "▸"; color: var(--muted); }
+.jq[open] .jq-head::before { content: "▾"; }
+.jq-count { color: var(--fg); border: 1px solid var(--accent); padding: 0 5px; font-size: 10px; }
+.jq-head .mini { margin-left: auto; }
+.jq-list { padding: 4px; display: flex; flex-direction: column; gap: 4px; }
+.jq-item { border-left: 2px solid var(--line-2); padding: 4px 8px; font-size: 12px; }
+.jq-item.hi { border-left-color: var(--err); }
+.jq-item.mid { border-left-color: var(--accent); }
+.jq-item-h { display: flex; gap: 6px; align-items: baseline; }
+.jq-type { font-size: 11px; color: var(--muted); }
+.jq-ref { font-size: 10px; color: var(--muted); font-family: ui-monospace, monospace; }
+.jq-detail { margin-top: 1px; }
+.jq-action { margin-top: 1px; color: var(--muted); font-size: 11px; }
+
 /* ── modal（组织 workspace 弹窗）── */
 .modal-scrim {
   position: fixed; inset: 0; z-index: 20; background: var(--scrim);
