@@ -17,12 +17,18 @@ export function SessionList({
   disabled?: boolean; // #1 运行中锁定（不可切/建会话）
 }) {
   const [list, setList] = useState<Sess[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [err, setErr] = useState(false);
 
   const refresh = useCallback(() => {
     fetch(`${ENGINE}/sessions`)
       .then((r) => r.json())
-      .then((d) => setList(d.sessions ?? []))
-      .catch(() => {});
+      .then((d) => {
+        setList(d.sessions ?? []);
+        setErr(false);
+      })
+      .catch(() => setErr(true))
+      .finally(() => setLoaded(true));
   }, []);
   useEffect(refresh, [refresh]);
 
@@ -59,7 +65,9 @@ export function SessionList({
             💬 {s.title || s.session_id}
           </li>
         ))}
-        {!list.length && <li className="dim">（无会话）</li>}
+        {err && <li className="dim err-line">（连接引擎失败——确认 serve 在跑）</li>}
+        {!err && loaded && !list.length && <li className="dim">（无会话）</li>}
+        {!err && !loaded && <li className="dim">加载中…</li>}
       </ul>
     </aside>
   );

@@ -232,6 +232,7 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 /* PCN 数字核验徽章 callout（md 里识别 blockquote 渲染）：绿边=全核验 / 红边=有未通过 */
 .pcn-callout { border-left: 2px solid var(--accent); padding: 6px 10px; margin: 8px 0; background: var(--panel-2); font-size: 13px; }
 .pcn-callout.warn { border-left-color: var(--err); }
+.err-line { color: var(--err); }
 
 /* ── modal（组织 workspace 弹窗）── */
 .modal-scrim {
