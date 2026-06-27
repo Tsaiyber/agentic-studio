@@ -1,6 +1,6 @@
 # 参考吸收计划 (Absorption Plan)
 
-> 2026-06-28 · 分支 `feat/desktop-app` · 承接「对标 Yuxi → 定需求 → 调研克隆 5 参考」之后的落地规划。
+> 2026-06-28 · 分支 `feat/desktop-app` · 承接「对标最新实现 → 定需求 → 调研克隆 5 参考」之后的落地规划。
 > 配套：`roadmap.md`(总待建)、`validation-experiments.md`(护城河实证)、`architecture.md`(双轴脊柱)。
 
 ## 0. 判断坐标（先对齐哲学，再谈吸收）
@@ -19,7 +19,7 @@
 | 参考 | 符合点 | 判定 |
 |---|---|---|
 | **PCN** | 直击护城河：数字=claim 绑定 token，**渲染层逐数对源机检 + fail-closed**。是我们 `number_check` 的形式化+实现 | ⭐ 最对位，先吸收 |
-| **PydanticAI** | 独立收敛出和我们一样的 **capability=可组合单元** 模型 + Harness + AG-UI + HITL + durable | ⭐ 思路最像；但触发 build-vs-adopt 战略分叉（见 §3） |
+| **PydanticAI** | 独立收敛出和我们一样的 **capability=可组合单元** 模型 + Harness + AG-UI + HITL + durable | ⭐ 思路最像；战略**已定 B·部分采纳**（借设计+单点 eval/durable，不迁移；见 §3） |
 | **deepagents `SummarizationMiddleware` / letta** | 上下文当一等资源（压缩/驱逐/分级内存）。补我们最大的工程债 | 必修债，低成本 |
 | **DBOS** | 持久化 run 语义（每步检查点 + 可查询/暂停/恢复/从某步重启） | 借**语义**、不借 Postgres（形态冲突） |
 | **MiniCheck** | 文本 claim 对源核验（小模型达 GPT-4） | 依赖 deferred 的非结构化 grounding，**later** |
@@ -72,15 +72,20 @@
 
 ---
 
-## 3. 战略分叉（需拍板）—— PydanticAI build-vs-adopt
+## 3. 战略决策（已定 2026-06-28：**B 部分采纳**）—— PydanticAI build-vs-adopt
 
-PydanticAI 对齐到"几乎是我们但更成熟"的程度，逼出一个绕不开的决定：
+PydanticAI 对齐到"几乎是我们但更成熟"，曾在三者间权衡：
+- A. 继续手搓——自背重造 durable/HITL/capability/AG-UI 的工程债。
+- **B. 部分采纳【已选】**——保留 deepagents 引擎与现有架构，**借其 capability/harness 设计** + 按需单点采纳其 **durable/eval** 组件。吸收成熟设计，不伤筋动骨、不被其路线绑架。
+- C. 整体迁移——省手搓但迁移成本高 + 受其约束。
 
-- **A. 继续手搓**（deepagents 引擎 + 自建 unit/AG-UI/HITL）。保留完全控制 + 已有投入；代价=持续重造 PydanticAI 已有的（durable/HITL/capability/AG-UI），工程债自背。
-- **B. 部分采纳**（保留引擎，借其 capability/harness 设计 + 可能用它的 durable/eval）。折中：吸收成熟设计，不伤筋动骨。**默认推荐**。
-- **C. 整体迁移**到 PydanticAI（capability/harness/durable/HITL/AG-UI 内建，省大量手搓；deepagents 中间件多可平移）。代价=迁移成本 + 学习曲线 + 受其路线约束；收益=站在成熟底座、专注护城河。
+**B 的落地边界（采纳=加法、可回退；不动引擎核心）**：
+- **保留不换**：deepagents 引擎、AG-UI `/agui` 接线、unit 注册表、Mirage VFS、确定性出图链路。**不**用 PydanticAI 的 Agent harness 取代 deepagents。
+- **借设计（落在 P2）**：读 PydanticAI `capabilities`/`harness` 源码，把我们的 capability 重构成"更干净的可组合单元"（带 hooks/instructions/model 设置）——**借形不照搬代码**。
+- **可单点采纳的组件**：①其 **eval**（系统化回归我们的护城河指标，呼应 `validation-experiments`）；②**durable** 语义参考——但 durable 仍按 P3「借语义、不引 Postgres」在我们 SQLite 上实现。
+- **红线**：不为"对齐 PydanticAI"而改动引擎核心；任何引入须独立可关、可回退。
 
-**建议**：先做 P0（护城河，与底座无关，稳赚）+ P1（必修债）；**同时**用 P2 的 study 收集证据，再在 A/B/C 间拍板。不要在没读透 PydanticAI capability 源码前迁移。
+**执行**：P0（护城河，与底座无关）+ P1（必修债）先行；P2 按 B 做「镜照重构 unit + 评估其 eval/durable 是否单点引入」。
 
 ---
 
@@ -94,7 +99,6 @@ PydanticAI 对齐到"几乎是我们但更成熟"的程度，逼出一个绕不�
 
 1. **P0 PCN 数字护栏**（护城河、增量小、与战略无关）→ 立刻可做。
 2. **P1 上下文管理**（治长任务痛点、成本最低）→ 与 P0 并行。
-3. **P2 PydanticAI 镜照 study** → 喂 §3 决策。
-4. 拍板 §3（A/B/C）。
-5. **P3 swarm 持久化 run**。
-6. Later：MiniCheck / 非结构化 grounding。
+3. **P2 PydanticAI 镜照 study** → 按 §3 已定的 **B** 落地（镜照重构 unit + 评估 eval/durable 单点引入）。
+4. **P3 swarm 持久化 run**。
+5. Later：MiniCheck / 非结构化 grounding。
