@@ -248,3 +248,17 @@ def test_write_section_unrepaired_violation_escalates(monkeypatch):
     assert stats["repair_rounds"] == 1
     assert stats["ungrounded_numbers"] == 1   # 复检仍违例 → 升级入队呈人
     assert [i for i in items if i.type == "ungrounded_number"]
+
+
+def test_verification_line_badge():
+    """数字核验徽章（PCN 表现层）：全文已对源机检的数字占比，作交付物信任信号。"""
+    from agentic_studio.workflows.grounded_brief import _verification_line
+
+    full = _verification_line([{"status": "ok", "numbers_verified": 8, "numbers_total": 8}])
+    assert "8/8" in full and "未通过" not in full          # 全核验 → 无未通过尾巴
+    partial = _verification_line([
+        {"status": "ok", "numbers_verified": 5, "numbers_total": 8},
+        {"status": "skipped", "numbers_verified": 0, "numbers_total": 99},  # skipped 不计
+    ])
+    assert "5/8" in partial and "3 个未通过" in partial    # fail-closed：未通过单列
+    assert _verification_line([{"status": "ok", "numbers_verified": 0, "numbers_total": 0}]) == ""

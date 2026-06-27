@@ -344,6 +344,20 @@ def _write_manifest(ws: Path, registry: dict[str, dict], *, merge: bool = False)
     f.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _verification_line(sections: list[dict]) -> str:
+    """数字核验徽章（PCN 表现层）：全文已对源机检的数字占比，作交付物顶部的信任信号。
+
+    fail-closed：未通过/待核的数字单列（详情在判断队列）。tot=0（纯定性文）则不显示。
+    """
+    live = [s for s in sections if s.get("status") != "skipped"]
+    tot = sum(s.get("numbers_total", 0) for s in live)
+    ver = sum(s.get("numbers_verified", 0) for s in live)
+    if tot == 0:
+        return ""
+    tail = "" if ver >= tot else f"；{tot - ver} 个未通过/待核（见判断队列）"
+    return f"\n> 🔢 数字核验（PCN）：{ver}/{tot} 个数字已对源机检{tail}。\n"
+
+
 def _assemble_and_write(
     ws: Path, plugin: dict, label: str, sections: list[dict], registry: dict[str, dict]
 ) -> str:
@@ -357,7 +371,8 @@ def _assemble_and_write(
         ref_heading="## 数据来源",
     )
     title = plugin["outline"].get("title", "简报")
-    manuscript = f"# {title}\n\n_（范围：{label}）_\n\n{body}\n\n{refs}\n"
+    head = f"# {title}\n\n_（范围：{label}）_\n{_verification_line(sections)}"
+    manuscript = f"{head}\n{body}\n\n{refs}\n"
     # [[图]]/[[表]] 占位 → 图1/表1…（state 里保留占位，重装配/修订时编号始终全局一致）
     manuscript = number_artifacts(manuscript)
     (ws / "manuscript.md").write_text(manuscript, encoding="utf-8")
@@ -469,7 +484,9 @@ def run_brief(
                                       "repairs": stats.get("repair_rounds"),
                                       "artifacts": len(art_caps)})
                 return {"id": sid, "heading": heading, "text": text, "status": "ok",
-                        "items": items, "evidence": evidence, "warns": warns}
+                        "items": items, "evidence": evidence, "warns": warns,
+                        "numbers_verified": stats.get("numbers_verified", 0),
+                        "numbers_total": stats.get("numbers_total", 0)}
             except Exception as exc:  # noqa: BLE001 —— 单节失败（LLM 限流/网络等）不炸全篇
                 emit("section_error", {"id": sid, "error": f"{type(exc).__name__}: {exc}"})
                 return {
