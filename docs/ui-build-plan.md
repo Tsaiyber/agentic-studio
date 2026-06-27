@@ -53,7 +53,18 @@
 | ☐ | **内联权限** approve/deny(once/always) `[BE]+[FE]` | ApprovalGate→interrupt + /agui + Permission 组件 | deferred（见下） |
 | ☐ | 交互提问 radio/checkbox/text `[BE]+[FE]` | /agui + Question 组件 | deferred（见下） |
 
-依赖/结论：sub-agent 卡已成（task 委派本就走 tool 事件）。**内联权限 + 交互提问 = 真 HITL 往返**——idiomatic 做法：ApprovalGate 改用 LangGraph `interrupt()` → /agui 发 AG-UI interrupt 事件 → CopilotKit `useInterrupt`/`renderAndWaitForResponse` 弹 UI → resolve 恢复图。这是**实质后端改动 + 往返必须浏览器验收**，故 deferred。现有 **WS 路径的 ApprovalGate 仍可用**（老 P3，未回退）。
+依赖/结论：sub-agent 卡已成（task 委派本就走 tool 事件）。**内联权限 + 交互提问 = 真 HITL 往返**，仍 deferred——往返**必须浏览器验收**、且深度纠缠 worker 线程↔SSE 桥 + 有死锁风险，盲建会挂起的 interrupt 比没有更糟。现有 **WS 路径的 ApprovalGate 仍可用**（老 P3，未回退）。
+
+### P4 HITL 精确实现设计（2026-06-28，**开箱即建**，留待与用户在场、能浏览器验收的会话执行）
+复用现有同步 `ApprovalGate`（`infra/approval.py`），不引 LangGraph interrupt/checkpoint-resume（过重）；改"发事件 + 阻塞等决策"，**带超时兜底 → 失败即 auto-deny（不永久挂）**：
+1. **ApprovalGate 扩展**：`set_emitter(emit)`；`decide()` 命中 gated → 生成 `req_id`、`emit(req_id,name,args)`、`threading.Event.wait(120s)`：超时返 False(deny)、否则取 `resolve()` 存的决策。`resolve(req_id, ok)` set 事件。保留旧 `set_approver` 兼容 WS。**可单测**（resolve 解阻塞 / 超时 deny）。
+2. **engine 桥**：把 aprompt 的事件队列 `put` 暴露给 gate 的 emitter → approver(worker 线程)能把 `SessionEvent(type="approval_request", data={req_id,name,args})` 推进流。
+3. **/agui**：`approval_request` → AG-UI `CustomEvent`(name="approval_request", value=payload)。
+4. **POST `/sessions/{sid}/approve`** `{req_id, decision}` → `holder.approval_gate.resolve(...)`。
+5. **gated_tools**：`AS_APPROVAL=1` 或设置开关 → `gate.gated_tools={"*"}`（审一切）。
+6. **前端**：`@ag-ui/client` `agent.subscribe({onCustomEvent})` 收 approval_request → 渲 Permission 卡(approve/deny[once/always]) → POST /approve；交互提问同构(用 question 事件 + radio/checkbox/text)。
+- **安全**：任一环坏 → 120s 超时 auto-deny，**失败即安全**(gated 工具被拒、不崩、可恢复)，故带此兜底后即便未浏览器验收也可安全合入；但 happy-path 仍须你验。
+- **验收**：开审批模式 → agent 调 gated 工具 → 前端弹卡 → approve 放行 / deny 回拒绝 ToolMessage / 不响应 120s 后 auto-deny。
 
 ## P5 — 命令面板 + 设置细化 + 状态（规模化时）
 | | 任务 | 文件 | 验收 |
