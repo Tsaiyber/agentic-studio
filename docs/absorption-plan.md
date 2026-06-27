@@ -30,15 +30,21 @@
 
 ## 2. 改进项（planning：来源 → 现状 → 改法 → 验收 → 工时/风险）
 
-### P0 · PCN 数字护栏升级 —— 加深护城河【先做】
+### P0 · PCN 数字护栏升级 —— 加深护城河【✅ 核心完成 2026-06-28，全量 165 测试绿】
 - **来源**：`../pcn/python/pcn-core`（`compare.py` ~130 行纯 Python，MIT+WB rider）。
-- **现状**：`number_check` 仅"拦编造"；确定性图表数据直出（不经 LLM），但**正文叙述里的数字**（如"下游占 83.0%"）仍是 LLM 写的、未机检。
-- **改法**：
-  1. vendor `compare_by_policy` + `Claim/Policy` 进引擎（如 `agentic_studio/grounding/pcn.py`），配单测对 MetricStore 真值跑通（exact/rounded/tolerance/percent）。
-  2. grounded-write / render_chart 产出时，把**每个显示数**绑到源 claim（value + 维度，本就有真值）。
-  3. 核验 + 渲染标记：前端 React 借 `@pcn-js/ui` 的 verified/pending 组件（或自绘 ✓/⚠），未核验默认 unverified。
-- **验收**：一份简报里每个数都有 verified/unverified 标记；故意改错一个数 → 标 unverified；单测覆盖各 policy。
-- **工时/风险**：中。风险低（核验器小、纯函数）；难点在"叙述数字 ↔ claim"的绑定设计（可先覆盖图表/表格的数，再扩到正文）。
+- **已落地**：
+  1. ✅ vendor → `agentic_studio/grounding/pcn.py`（`compare_by_policy`/`verify_number`/`matches_any`
+     + `Claim/Policy`，9 策略），8 单测覆盖各 policy。
+  2. ✅ 表现层 `mark_numbers`（compose.py）：逐数返回 `(token, 句, verified)`，fail-closed；
+     `number_check` 收敛成其 unverified 子集（**严格口径不变**：四舍五入/编造照抓）。
+  3. ✅ `section_pass` 报告 `numbers_verified/total`；简报顶部 `_verification_line` 出
+     **"🔢 数字核验(PCN)：N/M 已对源机检；K 未通过(见判断队列)"** 徽章（纯 markdown，DataPanel 现渲）。
+- **剩余（polish，单独增量）**：
+  - **逐数 ✓/⚠ 行内标记**：应在**前端 React 渲染层**做（react-markdown 包数字 span + 从 judgment_queue
+    交叉比对），**不污染源 markdown**（不在后端改写正文，避免 "21"↔"2021" 误伤）。借 `@pcn-js/ui` 组件。
+  - **绑具体源 claim**：现按"本节证据数字集"核（合理），升级为绑到 MetricStore 单条 claim(value+维度)
+    需 grounded-write 数据流改造，**收益边际、降级 deferred**。
+- **当前口径**：数字护栏=结构化数值机检（render_chart 图数本就确定性产出、无需）；交付物已带可见证明。
 
 ### P1 · 上下文管理 —— ✅ 已由 deepagents 默认覆盖（2026-06-28 核实，计划修正）
 - **核实结果（推翻原判断）**：`create_deep_agent` **默认就挂** `SummarizationMiddleware`——`trigger`
@@ -97,8 +103,8 @@ PydanticAI 对齐到"几乎是我们但更成熟"，曾在三者间权衡：
 
 ## 5. 建议执行顺序
 
-1. **P0 PCN 数字护栏**【进行中】：✅ 后端已落（PCN 核验器 + `mark_numbers` 表现层 + `number_check`
-   收敛，已提交·测试绿）；⏳ 待做：grounded-write/render_chart 绑 claim + 前端渲染 ✓/⚠ 标记。
+1. **P0 PCN 数字护栏** → ✅ **核心完成**（核验器 + `mark_numbers` + 章节指标 + 简报徽章，165 测试绿）；
+   逐数行内 ✓/⚠（前端渲染层）+ 绑具体 claim 为 polish/deferred（见 §2/P0）。
 2. ~~P1 上下文管理~~ → ✅ **已由 deepagents 默认覆盖**（见 §2/P1），仅"按需 tune"deferred。
 3. **P2 PydanticAI 镜照 study** → 按 §3 已定 **B** 落地（镜照重构 unit + 评估 eval/durable 单点引入）。
 4. **P3 swarm 持久化 run**。
