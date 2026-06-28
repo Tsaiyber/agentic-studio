@@ -8,7 +8,7 @@
     "dev": "node node_modules/vite/bin/vite.js",
     "build": "node node_modules/typescript/bin/tsc && node node_modules/vite/bin/vite.js build",
     "preview": "node node_modules/vite/bin/vite.js preview",
-    "tauri": "tauri"
+    "tauri": "node node_modules/@tauri-apps/cli/tauri.js"
   },
   "dependencies": {
     "@ag-ui/client": "^0.0.57",
