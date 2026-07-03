@@ -612,8 +612,8 @@ def build_default_unit_registry() -> UnitRegistry:
         UnitManifest(
             name="geoio", kind=UnitKind.CAPABILITY,
             execution_mode=ExecutionMode.AUTONOMOUS,  # 纯读取叶子，不产交付物
-            description="地理数据 I/O：读 shapefile(.shp) 几何与属性（pyogrio；需 geo extra）",
-            tools=["shapefile_info", "read_shapefile_sample"],
+            description="地理数据 I/O：读 shapefile(.shp) 几何/属性 + 确定性属性统计（pyogrio；需 geo extra）",
+            tools=["shapefile_info", "read_shapefile_sample", "shapefile_stats"],
         ),
         factory=make_geoio_tools, origin="builtin",
     )

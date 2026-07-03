@@ -190,10 +190,13 @@ class DeepAgentsSession:
                 if stream_mode == "messages":
                     msg, _meta = chunk
                     kind = type(msg).__name__
-                    # 助手文本增量
-                    delta = _text_of(getattr(msg, "content", ""))
-                    if delta:
-                        yield emit(SessionEvent(type="text_delta", text=delta))
+                    # 助手文本增量。ToolMessage 的 content 是工具结果、不是助手说的话——
+                    # 它已经在下面经 tool_end.text 单独出给前端；这里必须排除 ToolMessage，
+                    # 否则同一段工具输出会被误标成"助手说的话"，在 UI 上重复出现两遍。
+                    if kind != "ToolMessage":
+                        delta = _text_of(getattr(msg, "content", ""))
+                        if delta:
+                            yield emit(SessionEvent(type="text_delta", text=delta))
                     # 工具调用：按 index 累积 args（续传分片只有 index+args、无 id/name；
                     # 用 id 当键会丢续传片 → 大 figure 拼不全 → 前端卡"绘制中…"）。
                     for tc in getattr(msg, "tool_call_chunks", None) or []:

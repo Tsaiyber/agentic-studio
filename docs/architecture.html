@@ -1,0 +1,153 @@
+<!DOCTYPE html><html><head>
+      <title>architecture</title>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      
+      <link rel="stylesheet" href="file:///c:\Users\YTsai\.devin\extensions\shd101wyy.markdown-preview-enhanced-0.8.30-universal\crossnote\dependencies\katex\katex.min.css">
+      
+      
+      
+      
+      
+      
+      
+      <style>
+      code[class*=language-],pre[class*=language-]{color:#333;background:0 0;font-family:Consolas,"Liberation Mono",Menlo,Courier,monospace;text-align:left;white-space:pre;word-spacing:normal;word-break:normal;word-wrap:normal;line-height:1.4;-moz-tab-size:8;-o-tab-size:8;tab-size:8;-webkit-hyphens:none;-moz-hyphens:none;-ms-hyphens:none;hyphens:none}pre[class*=language-]{padding:.8em;overflow:auto;border-radius:3px;background:#f5f5f5}:not(pre)>code[class*=language-]{padding:.1em;border-radius:.3em;white-space:normal;background:#f5f5f5}.token.blockquote,.token.comment{color:#969896}.token.cdata{color:#183691}.token.doctype,.token.macro.property,.token.punctuation,.token.variable{color:#333}.token.builtin,.token.important,.token.keyword,.token.operator,.token.rule{color:#a71d5d}.token.attr-value,.token.regex,.token.string,.token.url{color:#183691}.token.atrule,.token.boolean,.token.code,.token.command,.token.constant,.token.entity,.token.number,.token.property,.token.symbol{color:#0086b3}.token.prolog,.token.selector,.token.tag{color:#63a35c}.token.attr-name,.token.class,.token.class-name,.token.function,.token.id,.token.namespace,.token.pseudo-class,.token.pseudo-element,.token.url-reference .token.variable{color:#795da3}.token.entity{cursor:help}.token.title,.token.title .token.punctuation{font-weight:700;color:#1d3e81}.token.list{color:#ed6a43}.token.inserted{background-color:#eaffea;color:#55a532}.token.deleted{background-color:#ffecec;color:#bd2c00}.token.bold{font-weight:700}.token.italic{font-style:italic}.language-json .token.property{color:#183691}.language-markup .token.tag .token.punctuation{color:#333}.language-css .token.function,code.language-css{color:#0086b3}.language-yaml .token.atrule{color:#63a35c}code.language-yaml{color:#183691}.language-ruby .token.function{color:#333}.language-markdown .token.url{color:#795da3}.language-makefile .token.symbol{color:#795da3}.language-makefile .token.variable{color:#183691}.language-makefile .token.builtin{color:#0086b3}.language-bash .token.keyword{color:#0086b3}pre[data-line]{position:relative;padding:1em 0 1em 3em}pre[data-line] .line-highlight-wrapper{position:absolute;top:0;left:0;background-color:transparent;display:block;width:100%}pre[data-line] .line-highlight{position:absolute;left:0;right:0;padding:inherit 0;margin-top:1em;background:hsla(24,20%,50%,.08);background:linear-gradient(to right,hsla(24,20%,50%,.1) 70%,hsla(24,20%,50%,0));pointer-events:none;line-height:inherit;white-space:pre}pre[data-line] .line-highlight:before,pre[data-line] .line-highlight[data-end]:after{content:attr(data-start);position:absolute;top:.4em;left:.6em;min-width:1em;padding:0 .5em;background-color:hsla(24,20%,50%,.4);color:#f4f1ef;font:bold 65%/1.5 sans-serif;text-align:center;vertical-align:.3em;border-radius:999px;text-shadow:none;box-shadow:0 1px #fff}pre[data-line] .line-highlight[data-end]:after{content:attr(data-end);top:auto;bottom:.4em}html body{font-family:'Helvetica Neue',Helvetica,'Segoe UI',Arial,freesans,sans-serif;font-size:16px;line-height:1.6;color:#333;background-color:#fff;overflow:initial;box-sizing:border-box;word-wrap:break-word}html body>:first-child{margin-top:0}html body h1,html body h2,html body h3,html body h4,html body h5,html body h6{line-height:1.2;margin-top:1em;margin-bottom:16px;color:#000}html body h1{font-size:2.25em;font-weight:300;padding-bottom:.3em}html body h2{font-size:1.75em;font-weight:400;padding-bottom:.3em}html body h3{font-size:1.5em;font-weight:500}html body h4{font-size:1.25em;font-weight:600}html body h5{font-size:1.1em;font-weight:600}html body h6{font-size:1em;font-weight:600}html body h1,html body h2,html body h3,html body h4,html body h5{font-weight:600}html body h5{font-size:1em}html body h6{color:#5c5c5c}html body strong{color:#000}html body del{color:#5c5c5c}html body a:not([href]){color:inherit;text-decoration:none}html body a{color:#08c;text-decoration:none}html body a:hover{color:#00a3f5;text-decoration:none}html body img{max-width:100%}html body>p{margin-top:0;margin-bottom:16px;word-wrap:break-word}html body>ol,html body>ul{margin-bottom:16px}html body ol,html body ul{padding-left:2em}html body ol.no-list,html body ul.no-list{padding:0;list-style-type:none}html body ol ol,html body ol ul,html body ul ol,html body ul ul{margin-top:0;margin-bottom:0}html body li{margin-bottom:0}html body li.task-list-item{list-style:none}html body li>p{margin-top:0;margin-bottom:0}html body .task-list-item-checkbox{margin:0 .2em .25em -1.8em;vertical-align:middle}html body .task-list-item-checkbox:hover{cursor:pointer}html body blockquote{margin:16px 0;font-size:inherit;padding:0 15px;color:#5c5c5c;background-color:#f0f0f0;border-left:4px solid #d6d6d6}html body blockquote>:first-child{margin-top:0}html body blockquote>:last-child{margin-bottom:0}html body hr{height:4px;margin:32px 0;background-color:#d6d6d6;border:0 none}html body table{margin:10px 0 15px 0;border-collapse:collapse;border-spacing:0;display:block;width:100%;overflow:auto;word-break:normal;word-break:keep-all}html body table th{font-weight:700;color:#000}html body table td,html body table th{border:1px solid #d6d6d6;padding:6px 13px}html body dl{padding:0}html body dl dt{padding:0;margin-top:16px;font-size:1em;font-style:italic;font-weight:700}html body dl dd{padding:0 16px;margin-bottom:16px}html body code{font-family:Menlo,Monaco,Consolas,'Courier New',monospace;font-size:.85em;color:#000;background-color:#f0f0f0;border-radius:3px;padding:.2em 0}html body code::after,html body code::before{letter-spacing:-.2em;content:'\00a0'}html body pre>code{padding:0;margin:0;word-break:normal;white-space:pre;background:0 0;border:0}html body .highlight{margin-bottom:16px}html body .highlight pre,html body pre{padding:1em;overflow:auto;line-height:1.45;border:#d6d6d6;border-radius:3px}html body .highlight pre{margin-bottom:0;word-break:normal}html body pre code,html body pre tt{display:inline;max-width:initial;padding:0;margin:0;overflow:initial;line-height:inherit;word-wrap:normal;background-color:transparent;border:0}html body pre code:after,html body pre code:before,html body pre tt:after,html body pre tt:before{content:normal}html body blockquote,html body dl,html body ol,html body p,html body pre,html body ul{margin-top:0;margin-bottom:16px}html body kbd{color:#000;border:1px solid #d6d6d6;border-bottom:2px solid #c7c7c7;padding:2px 4px;background-color:#f0f0f0;border-radius:3px}@media print{html body{background-color:#fff}html body h1,html body h2,html body h3,html body h4,html body h5,html body h6{color:#000;page-break-after:avoid}html body blockquote{color:#5c5c5c}html body pre{page-break-inside:avoid}html body table{display:table}html body img{display:block;max-width:100%;max-height:100%}html body code,html body pre{word-wrap:break-word;white-space:pre}}.markdown-preview{width:100%;height:100%;box-sizing:border-box}.markdown-preview ul{list-style:disc}.markdown-preview ul ul{list-style:circle}.markdown-preview ul ul ul{list-style:square}.markdown-preview ol{list-style:decimal}.markdown-preview ol ol,.markdown-preview ul ol{list-style-type:lower-roman}.markdown-preview ol ol ol,.markdown-preview ol ul ol,.markdown-preview ul ol ol,.markdown-preview ul ul ol{list-style-type:lower-alpha}.markdown-preview .newpage,.markdown-preview .pagebreak{page-break-before:always}.markdown-preview pre.line-numbers{position:relative;padding-left:3.8em;counter-reset:linenumber}.markdown-preview pre.line-numbers>code{position:relative}.markdown-preview pre.line-numbers .line-numbers-rows{position:absolute;pointer-events:none;top:1em;font-size:100%;left:0;width:3em;letter-spacing:-1px;border-right:1px solid #999;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none}.markdown-preview pre.line-numbers .line-numbers-rows>span{pointer-events:none;display:block;counter-increment:linenumber}.markdown-preview pre.line-numbers .line-numbers-rows>span:before{content:counter(linenumber);color:#999;display:block;padding-right:.8em;text-align:right}.markdown-preview .mathjax-exps .MathJax_Display{text-align:center!important}.markdown-preview:not([data-for=preview]) .code-chunk .code-chunk-btn-group{display:none}.markdown-preview:not([data-for=preview]) .code-chunk .status{display:none}.markdown-preview:not([data-for=preview]) .code-chunk .output-div{margin-bottom:16px}.markdown-preview .md-toc{padding:0}.markdown-preview .md-toc .md-toc-details{margin:0;padding:0;border:none}.markdown-preview .md-toc summary.md-toc-link-wrapper{cursor:pointer;list-style-position:outside}.markdown-preview .md-toc summary.md-toc-link-wrapper::marker{font-size:.85em}.markdown-preview .md-toc .md-toc-link-wrapper .md-toc-link{display:inline;padding:.25rem 0}.markdown-preview .md-toc .md-toc-link-wrapper .md-toc-link div,.markdown-preview .md-toc .md-toc-link-wrapper .md-toc-link p{display:inline}.markdown-preview .md-toc .md-toc-link-wrapper.highlighted .md-toc-link{font-weight:800}.markdown-preview .md-toc .md-toc-link-wrapper[data-level='0']{margin-left:12px}.markdown-preview .md-toc .md-toc-link-wrapper[data-level='1']{margin-left:28px}.markdown-preview .md-toc .md-toc-link-wrapper[data-level='2']{margin-left:44px}.markdown-preview .md-toc .md-toc-link-wrapper[data-level='3']{margin-left:60px}.markdown-preview .md-toc .md-toc-link-wrapper[data-level='4']{margin-left:76px}.markdown-preview .md-toc .md-toc-link-wrapper[data-level='5']{margin-left:80px}.markdown-preview a.tag,.markdown-preview a.tag:active,.markdown-preview a.tag:link,.markdown-preview a.tag:visited,.markdown-preview span.tag:not(.token){display:inline-block;background-color:var(--vscode-badge-background,rgba(127,127,127,.18));color:var(--vscode-badge-foreground,currentColor);border-radius:2em;font-size:.85em;font-weight:500;padding:.05em .55em;line-height:1.5;white-space:nowrap;text-decoration:none;text-shadow:none;box-shadow:none;transition:background-color .12s ease,opacity .12s ease}.markdown-preview a.tag{cursor:pointer}.markdown-preview a.tag:focus,.markdown-preview a.tag:hover{background-color:var(--vscode-badge-background,rgba(127,127,127,.32));color:var(--vscode-badge-foreground,currentColor);opacity:.85;text-decoration:none;outline:0}.markdown-preview .wikilink-embed-content{border-left:3px solid var(--vscode-textBlockQuote-border,rgba(128,128,128,.3));background:var(--vscode-textBlockQuote-background,rgba(128,128,128,.05));margin:.5em 0;padding:.5em .75em;border-radius:0 3px 3px 0}.markdown-preview .wikilink-embed-content.wikilink-embed-error{border-left-color:var(--vscode-errorForeground,#cf222e);color:var(--vscode-errorForeground,#cf222e);font-style:italic;opacity:.8}.markdown-preview .wikilink-embed-content h1:first-child,.markdown-preview .wikilink-embed-content h2:first-child,.markdown-preview .wikilink-embed-content h3:first-child,.markdown-preview .wikilink-embed-content h4:first-child,.markdown-preview .wikilink-embed-content h5:first-child,.markdown-preview .wikilink-embed-content h6:first-child{margin-top:.25em}.markdown-preview .wikilink-embed-content .wikilink-embed-content{margin:.25em 0;padding:.25em .5em}.markdown-preview .block-id{display:none}.scrollbar-style::-webkit-scrollbar{width:8px}.scrollbar-style::-webkit-scrollbar-track{border-radius:10px;background-color:transparent}.scrollbar-style::-webkit-scrollbar-thumb{border-radius:5px;background-color:var(--vscode-scrollbarSlider-background,rgba(150,150,150,.66));border:4px solid var(--vscode-scrollbarSlider-background,rgba(150,150,150,.66));background-clip:content-box}.scrollbar-style::-webkit-scrollbar-thumb:hover{background-color:var(--vscode-scrollbarSlider-hoverBackground,rgba(120,120,120,.66))}html body[for=html-export]:not([data-presentation-mode]){position:relative;width:100%;height:100%;top:0;left:0;margin:0;padding:0;overflow:auto}html body[for=html-export]:not([data-presentation-mode]) .markdown-preview{position:relative;top:0;min-height:100vh}@media screen and (min-width:914px){html body[for=html-export]:not([data-presentation-mode]) .markdown-preview{padding:2em calc(50% - 457px + 2em)}}@media screen and (max-width:914px){html body[for=html-export]:not([data-presentation-mode]) .markdown-preview{padding:2em}}@media screen and (max-width:450px){html body[for=html-export]:not([data-presentation-mode]) .markdown-preview{font-size:14px!important;padding:1em}}@media print{html body[for=html-export]:not([data-presentation-mode]) #sidebar-toc-btn{display:none}}html body[for=html-export]:not([data-presentation-mode]) #sidebar-toc-btn{position:fixed;bottom:8px;left:8px;font-size:28px;cursor:pointer;color:inherit;z-index:99;width:32px;text-align:center;opacity:.4}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] #sidebar-toc-btn{opacity:1}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc{position:fixed;top:0;left:0;width:300px;height:100%;padding:32px 0 48px 0;font-size:14px;box-shadow:0 0 4px rgba(150,150,150,.33);box-sizing:border-box;overflow:auto;background-color:inherit}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc::-webkit-scrollbar{width:8px}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc::-webkit-scrollbar-track{border-radius:10px;background-color:transparent}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc::-webkit-scrollbar-thumb{border-radius:5px;background-color:var(--vscode-scrollbarSlider-background,rgba(150,150,150,.66));border:4px solid var(--vscode-scrollbarSlider-background,rgba(150,150,150,.66));background-clip:content-box}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc::-webkit-scrollbar-thumb:hover{background-color:var(--vscode-scrollbarSlider-hoverBackground,rgba(120,120,120,.66))}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc a{text-decoration:none}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc{padding:0 16px}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc .md-toc-details{margin:0;padding:0;border:none}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc .md-toc-link-wrapper .md-toc-link{display:inline;padding:.25rem 0}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc .md-toc-link-wrapper .md-toc-link div,html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc .md-toc-link-wrapper .md-toc-link p{display:inline}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc .md-toc-link-wrapper.highlighted .md-toc-link{font-weight:800}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc .md-toc-link-wrapper[data-level='0']{padding-left:0}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc .md-toc-link-wrapper[data-level='1']{padding-left:16px}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc .md-toc-link-wrapper[data-level='2']{padding-left:32px}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc .md-toc-link-wrapper[data-level='3']{padding-left:48px}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc .md-toc-link-wrapper[data-level='4']{padding-left:64px}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc .md-toc-link-wrapper[data-level='5']{padding-left:80px}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .markdown-preview{left:300px;width:calc(100% - 300px);padding:2em calc(50% - 457px - 300px / 2);margin:0;box-sizing:border-box}@media screen and (max-width:1274px){html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .markdown-preview{padding:2em}}@media screen and (max-width:450px){html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .markdown-preview{width:100%}}html body[for=html-export]:not([data-presentation-mode]):not([html-show-sidebar-toc]) .markdown-preview{left:50%;transform:translateX(-50%)}html body[for=html-export]:not([data-presentation-mode]):not([html-show-sidebar-toc]) .md-sidebar-toc{display:none}
+/* Please visit the URL below for more information: */
+/*   https://shd101wyy.github.io/markdown-preview-enhanced/#/customize-css */
+
+      </style>
+      <!-- The content below will be included at the end of the <head> element. -->
+<script type="text/javascript">
+  document.addEventListener("DOMContentLoaded", function () {
+    // your code here
+  });
+</script>
+    </head>
+    <body for="html-export">
+      <div class="crossnote markdown-preview  ">
+      
+<h1 id="架构设计依据第一性原理">架构设计依据（第一性原理） </h1>
+<p>本文记录 agentic-studio 的架构决策依据：北极星指标、控制论地基与架构不变量，回答系统“为何是当前形状”。实现细节见 <a href="engineering.md">engineering.md</a>，平台契约见 <a href="platform.md">platform.md</a>。</p>
+<p>版本：v3.0（2026-06-22 重写）。前身见 <a href="legacy/README.md">legacy/</a>——控制论地基沿用旧 v2.0，但“单一能力”主线已被多能力平台取代。</p>
+<p>术语约定：“强制”“必然”仅指由任务的认识论性质所决定、不可回避的结论；属于设计选择的结论（论证充分但非唯一解）均明确标注。</p>
+<hr>
+<h2 id="1-北极星指标可操作复杂度上限">1. 北极星指标：可操作复杂度上限 </h2>
+<p>系统的出发点不是“构建一个写文档的 agent”，而是以下问题：</p>
+<blockquote>
+<p>如何设计 agent runtime 与 harness，使单个用户可操作的复杂度上限最大化？</p>
+</blockquote>
+<p>该上限可表示为：</p>
+<pre data-role="codeBlock" data-info="" class="language-text"><code>可操作复杂度上限 = f(有限带宽, 抽象, AI 工具)
+</code></pre><p>三个变量的地位不同：</p>
+<ul>
+<li><strong>有限带宽</strong>：用户的注意力与判断力为定值且稀缺，是约束而非可调变量。</li>
+<li><strong>AI 工具</strong>：放大器，提供生成、检索、计算与工具调用能力，可抬高上限。但仅靠 AI 工具不足：缺乏正确的抽象时，用户会被 AI 产出的复杂度淹没，上限反而下降。</li>
+<li><strong>抽象</strong>：真正的设计变量。正确的抽象使有限带宽得以在高层级操控大规模复杂度——用户仅在恰当的层级与时刻施加判断，底层复杂度由 runtime 吸收。</li>
+</ul>
+<p>由此确立两条贯穿全文的取向：</p>
+<ol>
+<li>目标函数既非“提高 AI 自主性”（将用户排除出控制环，复杂度上限由 AI 单方决定且无人兜底），亦非“令用户审查全部输出”（耗尽有限带宽）。目标是：通过正确的抽象，使稀缺的人类判断操控尽可能大的复杂度。</li>
+<li>衡量指标不是 benchmark 准确率，而是同一用户借助系统能将多复杂的研究、写作、分析任务完成至可交付状态。</li>
+</ol>
+<h2 id="2-控制论地基">2. 控制论地基 </h2>
+<p>本节论证该 runtime 必然为闭环、且具有特定形状的闭环。这并非风格选择，而是由任务的认识论性质所决定。</p>
+<h3 id="21-两个事实与被强制的闭环">2.1 两个事实与被强制的闭环 </h3>
+<ul>
+<li><strong>状态不可遍历</strong>：真实任务的状态空间无法预先枚举。动手前无法将全部相关事实、约束、依赖与矛盾列举完整。</li>
+<li><strong>信息具有历时性</strong>：新信息随时间陆续到达，而非在某一时刻一次给齐。例如，阅读一篇来源后才知下一步应检索什么；写出一段后才发现存在自相矛盾；用户看到草稿后才能明确表达其真实需求。</li>
+</ul>
+<p>两个事实合起来，得出：在起点或任何单一阶段，均不可能形成完备的计划。任何“先完成完整的计划与研究、再执行”的架构，都与任务的认识论性质相对抗，必然在信息到达时失效。因此闭环并非“经验上有效”，而是被强制的——必须借助反馈，在信息到达的当下就地纠偏。</p>
+<p>需强调：被强制的仅有“必须闭环”这一条。后文的 draft-first、判断队列、研究/写作双子树均为在此约束下的设计选择（相同前提同样可导出其他形态，例如“全自主、阻塞时方请求人工介入”的中断驱动模式）。</p>
+<h3 id="22-闭环形状递归的承诺纠偏树叠加稀疏人环">2.2 闭环形状：递归的“承诺—纠偏”树叠加稀疏人环 </h3>
+<p>控制结构是一棵递归的“承诺—纠偏”树，而非固定的三层结构。每个“执行 X”的步骤构成一个节点：由于 X 无法被预先完整规划，节点先以前馈方式开环承诺一个方向（feed-forward），再在信息到达时以反馈方式闭环纠偏（feedback）；节点可分解为子节点，每个子节点同样是一组“承诺与纠偏”。</p>
+<p>正交地，叠加一层稀疏的“人环标记”（human-loop flag）：少数节点的纠偏环由人闭合（其设定点主观、杠杆高、不可自动校验），其余节点由 agent 闭合（客观、可自检）。该标记稀疏，因为人的带宽有限。</p>
+<p><code>macro</code> / <code>meso</code> / <code>micro</code> 并非三条独立规律，而是该树中的相对深度。要点在于：不存在真正的开环节点——每个节点均有纠偏，区别仅在于纠偏的频率与归属。真实任务通常呈现为深度 2–3，由此概括为“宏观（低频人闭环）叠加中—微观闭环”；其中“宏观开环”仅是“在单个采样区间内开环”的简称，并非无反馈。</p>
+<h3 id="23-宏观方向被采样控制">2.3 宏观方向被采样控制 </h3>
+<p>用户仅在中观检查点重新承诺一次宏观方向，两个检查点之间宏观方向以前馈方式运行：</p>
+<blockquote>
+<p>用户是宏观层面的低频采样控制器；agent 是微观层面的高频控制器。</p>
+</blockquote>
+<p>“有限带宽足够”的根本原因即在于此：用户仅在离散检查点付出判断，无需持续监控。节省的带宽用于提升可操作复杂度上限（对应 §1）。</p>
+<h3 id="24-两条设计边界">2.4 两条设计边界 </h3>
+<p>runtime 设计的核心工作落在每个节点的两条局部规则：</p>
+<ul>
+<li><strong>边界一：计划只到自身的信息地平线。</strong> 每个节点仅规划至当前可见的信息地平线即承诺并产出；地平线之外的信息尚未到达，过度规划必然作废或出错。这是 draft-first 的控制论依据，且递归适用于各级子节点。</li>
+<li><strong>边界二：人环标记的落点即为正确抽象的落点。</strong> 可由 agent 自纠的项（字数、渲染、引用、重试）不设标记；仅在需要人类判断的枢纽处（矛盾、覆盖缺口、载荷性论断、方向是否需调整）设标记并升入人闭环。标记设置得越少而越准，人的带宽所能操控的复杂度越大——这是 §1 中“抽象”的具体落点，也是判断队列的入队判据（§5）。</li>
+</ul>
+<h2 id="3-从地基到平台多能力平台">3. 从地基到平台：多能力平台 </h2>
+<p>§2 的地基是领域无关的——它描述“人与 AI 协作完成复杂任务”的控制形状，不绑定具体领域（如写作）。由此导出当前的产品形态：</p>
+<blockquote>
+<p>平台承载功能，功能落地北极星。平台（runtime / harness）是领域无关的对话底座，提供横切服务（会话、工作区、模型、记忆、网络、自动 compact）与统一的功能承载契约；其上挂载可插拔的功能单位（capability / workflow / plugin）。北极星指标由功能承载，平台的价值在于使“承载一个功能”这一过程统一、规整、可复用。平台是放大器的底座，本身不是放大器。</p>
+</blockquote>
+<p>平台与功能正交这一边界使二者解耦：平台可先行构建，无需等待“功能内部如何实现”定案。平台契约见 <a href="platform.md">platform.md</a>。</p>
+<blockquote>
+<p>设计沿革：v0.4–v2.0 曾收敛为“单一能力 grounded-write”，论证了单一能力带来的控制论锐度（见 <a href="legacy/architecture.md">legacy/architecture.md</a> §4）。自 2026-06-21 起转向多能力平台，grounded-write 成为众多功能之一（一个 <code>/</code> 命令式能力），metric-query 为第二个。单一能力的历史论证仍具参考价值，但现行架构以平台为准。</p>
+</blockquote>
+<h2 id="4-架构不变量">4. 架构不变量 </h2>
+<p>下列边界由 §1–§3 导出。实现可演进，这些边界不可破。</p>
+<ol>
+<li><strong>平台与功能正交。</strong> 平台不关心功能内部如何实现（工具集、内部循环、私有子图），仅负责挂载功能、提供服务、在功能间路由。功能的内部质量与可演化性由功能自身负责。</li>
+<li><strong>控制形状为递归的“承诺—纠偏”树叠加稀疏人环。</strong> 闭环由认识论强制（§2），非风格选择。任何“先求完备计划”的设计被拒绝。常见实例为“宏观开环叠加中—微观闭环”。</li>
+<li><strong>边界即设计对象。</strong> 每个节点的信息地平线（规划至此即承诺）与人环标记落点（即判断队列入队判据）必须被显式设计与论证，不得隐式默认（§2.4）。</li>
+<li><strong>grounding 为交付级目标，保真为头等关注点。</strong> “论断 ⊆ 证据 ⊆ 来源、全程可追溯”是交付时的目标状态，而非每一时刻的保证（迭代过程中允许带有已标注的空缺）。风险集中于“证据与来源之间的保真”，故保真验证为头等关注点（§5）。不同的 workflow 骨架具有不同的 grounding 形态——写作骨架为保真（重读来源、核对论断），计算骨架为可复现计算与溯源（结果 ⊆ 计算 ⊆ 输入，过程可复现、构造即有据）——但同属一个原则：交付级可追溯。</li>
+<li><strong>主循环交由 harness，硬约束交由 schema / middleware / validator。</strong> deepagents 负责 agent 循环、planning、工具调度、streaming、skill 加载与 checkpoint；项目仅在三处施加确定性边界：工具参数、结构化输出、验证 middleware。</li>
+<li><strong>契约分层。</strong> <code>core/</code> 为纯 Pydantic 契约（可序列化、可被 registry 解析、零 infra 依赖）；装配态对象（持有 Python class / callable）与能力级 schema 分离。详见 <a href="platform.md">platform.md</a> 与 <a href="engineering.md">engineering.md</a>。</li>
+<li><strong>VFS 为默认数据边界。</strong> 每个 session 对应一个 Mirage Workspace；产物、证据、语料、模板、临时文件均落于工作区。Postgres 经受控通道暴露，聚合计算走护栏化的 <code>run_sql</code> 或安全中介层。</li>
+<li><strong>不重造基础设施，并遵守隔离纪律。</strong> 会话、VFS、文档模型、模型适配、skill 加载、checkpoint 交由 deepagents / Mirage / Docling / LangChain；自造范围仅限差异化部分（检索、证据与稿件管理、验证、写作循环编排、多 agent swarm）。deepagents、langgraph、mirage、docling 仅出现于 <code>infra/</code>，并隐藏在 <code>SessionEngine</code> Protocol 之后。</li>
+<li><strong>能力可见性边界。</strong> agent 仅访问能力级动作（capability 暴露的语义完整动作）；实现细节（检索、验证、计算的内部步骤）为实现层，不上升为 agent 可见的 tool。这是北极星在 agent 层的复用：正确的能力粒度使 agent 有限的上下文在能力级操作，不被实现微操作淹没。该边界是层次（能力级与实现级）的区分，而非名词（capability 与 tool）的区分——对原子能力，其能力级动作即少数几个 tool 本身，不应再加运行期间接层。</li>
+</ol>
+<h2 id="5-grounded-write地基的首个产品落地">5. grounded-write：地基的首个产品落地 </h2>
+<p>文档、报告与数据分析的生产是“人主导、AI 放大、由正确抽象组织”的典型复杂任务，作为地基的首个落地。其本质为：</p>
+<blockquote>
+<p>一份稿件，对照证据写出；系统同时维护两项约束——稿件中每项论断均扎根于已搜集的证据，证据又足以支撑待写的内容。</p>
+</blockquote>
+<p>该能力将 §2 的递归树落为两棵分形子树，二者的区别仅在于是否接入人环标记，而非粒度：</p>
+<ul>
+<li><strong>研究子树</strong>（节点内标记全关，可无人值守）：由于“查询路径不可预先指定”，每个研究节点是“承诺一种查法 → 观察结果 → 调整查法”的闭环。这是 §1 中“AI 工具放大器”对带宽最直接的释放。</li>
+<li><strong>写作子树</strong>（meso 节点开标记，需人在环）：由于“意图不可预先指定”，主观设定点仅在迭代中显现，故在中观节点接入人环标记——产出稿件、用户审阅、注入意见、修改。</li>
+</ul>
+<p>三项落地机制（即项目最具辨识度的主张）：</p>
+<ul>
+<li><strong>draft-first（设计选择，非控制论必然）。</strong> 控制论仅要求“信息不全时先承诺某物”；选择“整篇草稿”而非仅一份计划，依据在于判断带宽——用户对照具体草稿方能给出高带宽判断（草稿将矛盾、缺口、载荷性论断暴露为可裁决的对象）。研究因此呈渐进式、需求驱动。</li>
+<li><strong>保真验证（头等关注点）。</strong> grounding 的真正风险不在控制拓扑，而在于产出“表面 grounded、实则曲解来源”的论断。硬门（hard gate）仅能校验“引用是否存在”，无法校验“证据是否忠于来源”。故保真独立成层：对载荷性论断、数值与公式，重读其来源并与论断比对，输出 supported / contradicted / not-mentioned。默认采用单一 verifier（temperature=0）——实测表明，基于温度重采样的伪集成（pseudo-ensemble）零增益甚至有害；需要多裁判时应采用视角多样的裁判，而非同分布重采样。</li>
+<li><strong>判断队列（边界二的产物）。</strong> 可操作复杂度上限的瓶颈是人的判断带宽，故 runtime 的核心动作既非“提高自主性”，亦非“令用户审查全部”，而是将压倒性的复杂度转换为一条按杠杆排序、可逐条处置的判断队列，提交给用户。入队项为高杠杆枢纽（矛盾、覆盖缺口、未核实的载荷性论断、方向），微观可自纠项不入队。</li>
+</ul>
+<blockquote>
+<p><strong>分层提示（避免把骨架机制误当通用）。</strong> 上述三项是<strong>写作骨架</strong>对 §2.4 通用边界的<strong>具体落地</strong>：draft-first ↔ 边界一（计划只到信息地平线）；判断队列 ↔ 边界二（判断交人、机械交 agent）；保真验证 ↔ 不变量 4（grounding）。通用边界领域无关、对一切骨架成立；<strong>不同骨架以不同机制落地同一边界</strong>——如数据计算骨架的 grounding 形态是「结果 ⊆ 计算 ⊆ 输入」的可复现计算（platform §1）。其中 draft-first 与 grounded-write 绑定，是设计选择而非普适（替代为 plan-first，待对照）。</p>
+</blockquote>
+<p>实现细节（生命周期、并发、递归 fanout、figures/tables 确定性渲染）见 <a href="engineering.md">engineering.md</a>。</p>
+<h2 id="6-核心假设与未决风险">6. 核心假设与未决风险 </h2>
+<p>由认识论硬背书的结论仅两条：研究必须闭环；workspace-as-state（产物落盘作为单一真相）。</p>
+<p>grounded-write 的核心主张——draft-first、判断队列与人在环采样控制能真正提升可操作复杂度上限——是唯一缺乏外部背书、且关键子问题尚未解决的部分：</p>
+<ul>
+<li>判断队列的入队与排序判据本身即为一次判断（“何者应交由人类判断”），存在 triage 难度乃至潜在回归。这是本架构最关键、也最未解的部分。当前版本采用启发式规则（矛盾 &gt; 缺口 &gt; 风格）。</li>
+<li>缓解方向（2026-06-21 平台化后的视角）：将 triage 从“对用户排队列”降级为机器内部控制信号——agent 据此决定每个不确定项是自行修正、在对话中就地呈现，还是内部留置。当对象为机器自身时，triage 可解，且可从轨迹中学习。</li>
+</ul>
+<p>证伪进展（roadmap E3）：已建可独立运行的证伪 apparatus（<code>agentic_studio/eval/</code>：自动代理度量 + 「弱占优」判读，区分反证 / 无可测差异 / 未见反证）并跑了首批 ablation。<strong>已测的是判断队列的机器侧</strong>——即边界二「机械交 agent」的落地（确定性自纠护栏：number_check 驱动的定向修复）：跨 cropland（DB 数字密集，护栏触发、未着地数字 18→0）/ 洪水 corpus（定性综述，未触发→inconclusive）/ 长江工程（触发、1→0）三领域，发现<strong>护栏价值内容依赖</strong>（数字密集挣得其位、定性近乎惰性且安全）。</p>
+<p><strong>仍未测的正是核心赌注的灵魂</strong>：draft-first（需建 plan-first 对照）、判断队列呈给人的项是否真高杠杆（需人评）、以及最终金标准（可交付度、人付出的判断时间）。代理度量可反证、不替代人评。故"draft-first + 人在环判断真能撬动更大复杂度"仍是项目当前最大的未决风险——已从"纯论证"前进到"机器侧组件在数字密集内容上validated"，但灵魂未碰。</p>
+<h2 id="7-设计纪律">7. 设计纪律 </h2>
+<ol>
+<li><strong>先读后写。</strong> 修改文件前必先读取，防止行号漂移与状态过时。</li>
+<li><strong>追加优于覆写。</strong> 以 append 为默认；必须替换时保留原文并标注 <code>[SUPERSEDED]</code>。</li>
+<li><strong>文件名自解释。</strong> 禁用占位名（如 <code>notes.md</code>、<code>tmp.md</code>），强制使用自解释的 slug。</li>
+<li><strong>工作区即状态。</strong> 重要状态全部落盘（Mirage VFS），不依赖跨轮对话历史。</li>
+<li><strong>结构化输出普遍化。</strong> LLM 产生数据时走 Pydantic 与原生 structured output，不以正则解析自由文本。</li>
+<li><strong>deepagents 不泄漏进核心层。</strong> harness 类型与 import 仅存在于 <code>infra/</code>，隐藏在 <code>SessionEngine</code> 之后。</li>
+<li><strong>硬约束以确定性控制实现，不依赖提示词。</strong> 需保证的不变量落于 middleware / response_format / 子图；skill 仅调整设定点。</li>
+<li><strong>在观察到的接缝处切分，不预建引擎。</strong> 默认采用流畅单环；并行档仅在 scope 超出单上下文容量时局部切入；某部位升级为私有子图，仅在恢复点须落于阶段边界、审批须强制、或拓扑须可复现时。优先构建低成本接缝：manifest、registry、命令、preset。</li>
+<li><strong>计划只到信息地平线（边界一）。</strong> 不规划地平线之外的内容；规划至此即承诺，即 draft-first 产出。</li>
+<li><strong>判断交予人、机械交予 agent（边界二）。</strong> 微观可自纠项不上抛；仅将高杠杆枢纽入判断队列。</li>
+</ol>
+
+      </div>
+      
+      
+    
+    
+    
+    
+    
+    
+  
+    </body></html>
