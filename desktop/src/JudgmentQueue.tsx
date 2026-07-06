@@ -30,6 +30,8 @@ const tier = (lev = 1): "hi" | "mid" | "lo" => (lev >= 5 ? "hi" : lev >= 4 ? "mi
 export function JudgmentQueue({ sessionId }: { sessionId: string }) {
   const [items, setItems] = useState<Item[] | null>(null);
 
+  const [busy, setBusy] = useState("");
+
   const load = useCallback(() => {
     fetch(`${ENGINE}/sessions/${sessionId}/files?path=judgment_queue.json`)
       .then((r) => r.json())
@@ -47,6 +49,19 @@ export function JudgmentQueue({ sessionId }: { sessionId: string }) {
       .catch(() => setItems([]));
   }, [sessionId]);
   useEffect(load, [load]);
+
+  // 人裁决落盘：确定性写 judgment_queue.json（不触发 agent），处置后刷新列表。
+  const resolve = (id: string, status: "resolved" | "dismissed") => {
+    setBusy(id);
+    fetch(`${ENGINE}/sessions/${sessionId}/judgments/${encodeURIComponent(id)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    })
+      .then(() => load())
+      .catch(() => {})
+      .finally(() => setBusy(""));
+  };
 
   const open = (items ?? []).filter((i) => (i.status ?? "open") === "open");
   if (!open.length) return null; // 无待办 → 不占位
@@ -76,6 +91,24 @@ export function JudgmentQueue({ sessionId }: { sessionId: string }) {
             </div>
             {it.detail && <div className="jq-detail">{it.detail}</div>}
             {it.suggested_action && <div className="jq-action">→ {it.suggested_action}</div>}
+            <div className="jq-item-actions">
+              <button
+                className="mini"
+                disabled={busy === it.id}
+                title="已处理（记为 resolved）"
+                onClick={() => resolve(it.id, "resolved")}
+              >
+                ✓ 处理
+              </button>
+              <button
+                className="mini"
+                disabled={busy === it.id}
+                title="忽略（记为 dismissed）"
+                onClick={() => resolve(it.id, "dismissed")}
+              >
+                ✕ 忽略
+              </button>
+            </div>
           </div>
         ))}
       </div>

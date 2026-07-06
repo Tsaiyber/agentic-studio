@@ -211,6 +211,14 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .unit-prefix { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ck { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px 0; cursor: pointer; }
 
+/* 能力/工作流开关：名 + kind 徽标（描边，不填充）+ 描述 */
+.cap { display: flex; align-items: flex-start; gap: 8px; padding: 6px 2px; cursor: pointer; }
+.cap input { margin-top: 3px; flex: 0 0 auto; }
+.cap-body { flex: 1; min-width: 0; }
+.cap-name { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.cap-badge { font-size: 10px; padding: 0 5px; border: 1px solid var(--line-2); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.cap-desc { font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.5; }
+
 /* ── 判断队列（飞行员驾舱）── */
 .jq { border: 1px solid var(--line-2); margin: 0 0 10px; }
 .jq-head { display: flex; align-items: center; gap: 6px; padding: 6px 9px; cursor: pointer; font-size: 12px; list-style: none; background: var(--panel-2); }
@@ -228,6 +236,8 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .jq-ref { font-size: 10px; color: var(--muted); font-family: ui-monospace, monospace; }
 .jq-detail { margin-top: 1px; }
 .jq-action { margin-top: 1px; color: var(--muted); font-size: 11px; }
+.jq-item-actions { display: flex; gap: 6px; margin-top: 5px; }
+.jq-item-actions .mini { font-size: 11px; padding: 1px 7px; }
 
 /* PCN 数字核验徽章 callout（md 里识别 blockquote 渲染）：绿边=全核验 / 红边=有未通过 */
 .pcn-callout { border-left: 2px solid var(--accent); padding: 6px 10px; margin: 8px 0; background: var(--panel-2); font-size: 13px; }

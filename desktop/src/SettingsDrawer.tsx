@@ -14,6 +14,11 @@ interface Mcp {
   command: string;
   args?: string[];
 }
+interface UnitMeta {
+  name: string;
+  kind: string; // "UnitKind.workflow" | "UnitKind.capability" | …
+  description: string;
+}
 
 export function SettingsDrawer({
   open,
@@ -28,6 +33,7 @@ export function SettingsDrawer({
   const [cfg, setCfg] = useState<Config | null>(null);
   const [model, setModel] = useState("");
   const [mcp, setMcp] = useState<Mcp[]>([]);
+  const [units, setUnits] = useState<Record<string, UnitMeta>>({});
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ name: "", command: "", args: "" });
 
@@ -42,6 +48,17 @@ export function SettingsDrawer({
     fetch(`${ENGINE}/sessions/${sessionId}/mcp`)
       .then((r) => r.json())
       .then((d) => setMcp(d.mcp ?? []))
+      .catch(() => {});
+    // 单位元数据（kind + 描述）——让能力开关有语境；building-block 原语不在 available 里故不显示
+    fetch(`${ENGINE}/skills`)
+      .then((r) => r.json())
+      .then((d: { units?: UnitMeta[] }) => {
+        const m: Record<string, UnitMeta> = {};
+        (d.units ?? []).forEach((u) => {
+          m[u.name] = u;
+        });
+        setUnits(m);
+      })
       .catch(() => {});
   }, [sessionId]);
   useEffect(() => {
@@ -133,18 +150,28 @@ export function SettingsDrawer({
         </div>
 
         <div className="sec">
-          <div className="sec-h">能力 / plugin（开关即重建）</div>
-          {cfg?.available.map((name) => (
-            <label className="ck" key={name}>
-              <input
-                type="checkbox"
-                checked={cfg.capabilities.includes(name)}
-                disabled={busy}
-                onChange={() => toggleCap(name)}
-              />
-              {name}
-            </label>
-          ))}
+          <div className="sec-h">能力 / 工作流（开关即重建）</div>
+          {cfg?.available.map((name) => {
+            const u = units[name];
+            const isWf = (u?.kind ?? "").includes("workflow");
+            return (
+              <label className="cap" key={name}>
+                <input
+                  type="checkbox"
+                  checked={cfg.capabilities.includes(name)}
+                  disabled={busy}
+                  onChange={() => toggleCap(name)}
+                />
+                <div className="cap-body">
+                  <div className="cap-name">
+                    {name}
+                    <span className="cap-badge">{isWf ? "workflow" : "能力"}</span>
+                  </div>
+                  {u?.description && <div className="cap-desc">{u.description}</div>}
+                </div>
+              </label>
+            );
+          })}
         </div>
 
         <div className="sec">

@@ -77,6 +77,14 @@
 - **shadcn/Tailwind**：未全量迁移。手搓 CSS + 直角细线已达观感；命令面板也手搓（未引 cmdk），免装依赖、更贴极简风。后续复杂组件按需单点引，不重写已成 chrome。
 - **生成式 UI 协议（A2UI/MCP-UI）**：暂不做（ui-design §7），留触发式升级。
 
+## 增补（2026-07-06，随能力拆解改造）
+- **判断队列可裁决**（飞行员驾舱升级）：每条判断项加「✓ 处理 / ✕ 忽略」按钮 →
+  `POST /sessions/{sid}/judgments/{item_id}`（确定性写 `judgment_queue.json` 的 status 流转，
+  **不触发 agent/LLM、无 HITL 往返死锁风险**，API 可测；区别于 P4 的审批往返）。处置后自动刷新、
+  已裁决项从队列消失。落点：`JudgmentQueue.tsx` + `server/app.py::resolve_judgment` + `test_agui`。
+- **能力开关有语境**：设置面板能力/工作流开关显示 kind 徽标（workflow/能力，描边不填充）+ 描述
+  （取 `/skills`，building-block 原语因不在 mountable 故不显示）。落点：`SettingsDrawer.tsx`。
+
 ## 完成情况（2026-06-25，按"合理顺序"执行 /goal）
 **已实现 + tsc/vite 构建通过 + 提交**：
 - **P0** 美术调性（styles + CopilotChat 对齐）✅
