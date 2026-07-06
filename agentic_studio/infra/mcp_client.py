@@ -11,6 +11,7 @@ async 工具无法在 `.stream()` 里干净运行。最小同步客户端避开�
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from typing import Any
 
@@ -27,10 +28,16 @@ class StdioMcpClient:
     def __init__(
         self, command: str, args: list[str] | None = None, *, env: dict | None = None
     ) -> None:
+        # 强制子进程走 UTF-8：Windows 上 Python 子进程 stdout 默认按 locale（cp936/GBK）编码，
+        # 会让父侧 UTF-8 解码在中文 MCP server 上炸 UnicodeDecodeError。PYTHONUTF8/IOENCODING 对
+        # 非 Python server 无害。父侧再加 errors="replace" 兜底（坏字节降级而非崩会话）。
+        child_env = dict(env) if env is not None else dict(os.environ)
+        child_env.setdefault("PYTHONUTF8", "1")
+        child_env.setdefault("PYTHONIOENCODING", "utf-8")
         self._proc = subprocess.Popen(  # noqa: S603 —— 命令由会话显式给出（受信任）
             [command, *(args or [])],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            text=True, encoding="utf-8", env=env, bufsize=1,
+            text=True, encoding="utf-8", errors="replace", env=child_env, bufsize=1,
         )
         self._id = 0
         self._handshake()

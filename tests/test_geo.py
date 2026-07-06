@@ -53,7 +53,7 @@ def test_geoio_tools_read_via_vfs_path():
     from agentic_studio.infra.geo import make_geo_tools
 
     tools = {t.name: t for t in make_geo_tools({"/loaded/ne": str(_FIX.parent)}, "/ws")}
-    assert set(tools) == {"shapefile_info", "read_shapefile_sample"}
+    assert set(tools) == {"shapefile_info", "read_shapefile_sample", "shapefile_stats"}
     info = tools["shapefile_info"].invoke({"path": "/loaded/ne/naturalearth_lowres.shp"})
     assert "要素" in info and "CRS" in info
     sample = tools["read_shapefile_sample"].invoke(
