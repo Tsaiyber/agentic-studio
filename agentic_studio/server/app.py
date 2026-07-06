@@ -45,12 +45,16 @@ _BINARY_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"}
 
 
 def resolve_units(skills_root: str) -> tuple[list[str], list[str]]:
-    """注册表里全部 capability 名 + 可见 plugin 名（供 /capabilities 与默认挂载集）。"""
+    """注册表里**可挂载**单位名（叶子能力 + workflow driver，如 grounded-writing）+ 可见 plugin 名。
+
+    口径 = `reg.mountable()`：排除 building-block 编排原语（agent_facing=False，只能被 workflow
+    组合、不能直接挂进会话）。供 /capabilities 端点与默认挂载集。
+    """
     from agentic_studio.core.unit import UnitKind
     from agentic_studio.workflows.chat_runtime import build_unit_registry
 
     reg = build_unit_registry(skills_root)
-    caps = [m.name for m in reg.list(UnitKind.CAPABILITY)]
+    caps = [m.name for m in reg.mountable()]
     plugins = [m.name for m in reg.list(UnitKind.PLUGIN)]
     return caps, plugins
 
@@ -257,6 +261,11 @@ class PatchSession(BaseModel):
     title: str
 
 
+class JudgmentResolve(BaseModel):
+    status: str = "resolved"  # resolved | dismissed | open
+    note: str = ""
+
+
 class RunSwarm(BaseModel):
     session_id: str
     task: str
@@ -360,6 +369,22 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
     def raw(sid: str, path: str) -> FileResponse:
         _root, p = _safe_path(sid, path)
         return FileResponse(str(p))
+
+    @app.post("/sessions/{sid}/judgments/{item_id}")
+    def resolve_judgment(sid: str, item_id: str, body: JudgmentResolve) -> dict:
+        """处置一条判断项（resolved / dismissed / open）——飞行员驾舱的人裁决落盘。
+
+        确定性文件写（judgment_queue.json 的 status 流转 + 重写 md 视图），不触发 agent/LLM，
+        无中断往返/死锁风险，故可安全暴露（区别于 HITL 审批往返）。
+        """
+        from agentic_studio.workflows import grounded_brief as gb
+
+        ws = mgr.workspace_for(_safe_sid(sid))
+        try:
+            hit = gb.set_judgment_status(ws, item_id, body.status, body.note)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {"id": hit["id"], "status": hit["status"]}
 
     @app.get("/sessions/{sid}/resources")
     def list_resources(sid: str) -> dict:

@@ -20,6 +20,7 @@ from mirage.types import MountMode
 from mirage.workspace.workspace import Workspace
 
 from agentic_studio.infra.approval import ApprovalGate, HumanApprovalMiddleware
+from agentic_studio.infra.context_offload import ToolResultOffload
 from agentic_studio.infra.llm import resolve_model
 from agentic_studio.infra.mirage_backend import StudioBackend
 from agentic_studio.infra.resources import DbHandle, mounts_for
@@ -117,9 +118,13 @@ class DeepAgentsSession:
         self.inbox = Inbox()
         # 工具人审闸：常驻中间件，默认透明（gated_tools 空时全放行）；UI 按回合设 approver。
         self.approval_gate = ApprovalGate()
-        # 上下文管理：deepagents 默认已挂 SummarizationMiddleware（trigger 按模型窗口
-        # fraction 0.85 自适应、兜底 tokens 170k）+ tool-args 截断，故 P1 的"自动压缩+大结果
-        # 处理"已覆盖；此处只加我们自己的软中断/审闸（同名会与默认冲突，勿重复挂 Summarization）。
+        # 上下文管理（context engineering，harness runtime 前沿）：
+        # - deepagents 默认 SummarizationMiddleware（窗口 0.85 时摘要历史 + tool-args 截断）——保留。
+        # - **ToolResultOffload（本项目新增）**：超阈值工具结果**入历史前**全文落 workspace，
+        #   上下文只留预览+read_file 指针（workspace-as-state 的推论；provider 无关、确定性、
+        #   不丢真值）。与摘要器互补——它管单条结果体量，摘要器管历史整体。
+        # 中间件顺序：审闸最外（先决定放不放行）→ 卸载最内（包实际执行、缩短结果）。
+        # 软中断只有 before_model，在 wrap 链里透明。勿重复挂 Summarization（同名与默认冲突）。
         self._agent = create_deep_agent(
             model=resolve_model(model),
             backend=self._backend,
@@ -130,6 +135,7 @@ class DeepAgentsSession:
             middleware=[
                 SoftInterruptMiddleware(self.inbox),
                 HumanApprovalMiddleware(self.approval_gate),
+                ToolResultOffload(workspace_root),
             ],
             checkpointer=self._checkpointer,
         )

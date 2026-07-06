@@ -28,10 +28,14 @@ _STRICTNESS = {ExecutionMode.AUTONOMOUS: 0, ExecutionMode.GUARDED: 1, ExecutionM
 
 
 def resolve_units(units: list[str], registry: UnitRegistry) -> tuple[list[str], ExecutionMode]:
-    """展开功能单位 → (去重的 capability 名列表, 最严执行档)。
+    """展开功能单位 → (去重的**可注入**单位名列表, 最严执行档)。
 
-    workflow 的 composes 递归并入；capability 直接计入；plugin 不在 units 里解析（经 `@plugin`
-    消息引用，platform §7）。未知单位由 registry.get 抛 KeyError。
+    可注入 = agent-facing 叶子能力 + agent-facing workflow driver（有工厂）。
+    - workflow 的 composes 递归并入；building-block 原语（`agent_facing=False`）不注入为 agent
+      工具（守不变量 9），仅被 workflow 组合。
+    - agent-facing workflow（有 driver 工厂，如 grounded-writing）**注入其自身**（driver 工具集）；
+      无工厂的别名/空壳 workflow 只递归 composes。
+    - plugin 不经 units 解析（用 @plugin 引用，platform §7）；未知单位 registry.get 抛 KeyError。
     """
     caps: list[str] = []
     seen: set[str] = set()
@@ -39,15 +43,20 @@ def resolve_units(units: list[str], registry: UnitRegistry) -> tuple[list[str], 
 
     def _add(name: str) -> None:
         nonlocal mode
-        m = registry.get(name).manifest
+        entry = registry.get(name)
+        m = entry.manifest
         if _STRICTNESS[m.execution_mode] > _STRICTNESS[mode]:
             mode = m.execution_mode
+        if m.agent_facing and name not in seen:
+            # 叶子能力直接注入；workflow 仅在带 driver 工厂时注入自身（否则只当编排壳递归）
+            if m.kind is UnitKind.CAPABILITY or (
+                m.kind is UnitKind.WORKFLOW and entry.factory is not None
+            ):
+                seen.add(name)
+                caps.append(name)
         if m.kind is UnitKind.WORKFLOW:
             for c in m.composes:
                 _add(c)
-        elif m.kind is UnitKind.CAPABILITY and name not in seen:
-            seen.add(name)
-            caps.append(name)
 
     for u in units:
         _add(u)

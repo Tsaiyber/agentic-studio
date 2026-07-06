@@ -203,6 +203,32 @@ def test_config_get_and_patch(tmp_path):
     assert p.status_code == 200 and cap["capabilities"] == ["grounded-writing", "geoio"]
 
 
+def test_resolve_judgment_endpoint(tmp_path):
+    """飞行员驾舱：判断项处置端点 —— 确定性写 judgment_queue.json（不触发 agent）。"""
+    import json
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+    app = _app(tmp_path)
+    ws = Path(app.state.manager.workspace_for("s1"))
+    ws.mkdir(parents=True, exist_ok=True)
+    (ws / "judgment_queue.json").write_text(
+        json.dumps({"items": [
+            {"id": "j1", "type": "gap", "ref": "1.2", "detail": "缺数据",
+             "suggested_action": "补", "leverage": 3, "status": "open"},
+        ]}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    client = TestClient(app)
+    r = client.post("/sessions/s1/judgments/j1", json={"status": "resolved", "note": "已补"})
+    assert r.status_code == 200 and r.json()["status"] == "resolved"
+    data = json.loads((ws / "judgment_queue.json").read_text(encoding="utf-8"))
+    assert next(d for d in data["items"] if d["id"] == "j1")["status"] == "resolved"
+    # 未知 id → 400（清晰报错，不静默）
+    bad = client.post("/sessions/s1/judgments/nope", json={"status": "resolved"})
+    assert bad.status_code == 400
+
+
 def test_mcp_add_list_remove(tmp_path):
     """MCP 端点接线：增（同名覆盖）/列/删；faked set_mcp 不真 spawn。"""
     from fastapi.testclient import TestClient

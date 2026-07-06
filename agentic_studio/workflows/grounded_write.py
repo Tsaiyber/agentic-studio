@@ -11,11 +11,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from agentic_studio.infra.blocks import BuildingBlocks, default_blocks
 from agentic_studio.infra.corpus.embed import cosine_topk
-from agentic_studio.infra.research.loop import run_research_scope
 from agentic_studio.infra.research.search import CorpusSearcher
 from agentic_studio.infra.research.verify import Verifier
-from agentic_studio.infra.writing import write_section
 from agentic_studio.infra.writing.assemble import assemble as _assemble
 
 _CITE = re.compile(r"\[([0-9A-Za-z_]+)\]")
@@ -93,8 +92,13 @@ def generate_v0(
     guardrail: bool = True,  # False=关写作微环确定性自纠修复（E3 phase-2 ablation，corpus 路径）
     plan_first: bool = False,  # True=plan-first 对照（E3 灵魂 ablation，draft-first 默认）
     on_event: Callable[[str, Any], None] | None = None,
+    blocks: BuildingBlocks | None = None,
 ) -> dict:
-    """逐节 研究→写作 → assemble → 落 workspace。返回路径与判断队列。"""
+    """逐节 研究→写作 → assemble → 落 workspace。返回路径与判断队列。
+
+    研究子环 / 写作微环从注入的 building-block 原语束消费（blocks=None → 内置注册表解析）。
+    """
+    blocks = blocks or default_blocks()
     ws = Path(workspace)
     (ws / "evidence").mkdir(parents=True, exist_ok=True)
     drafted: list[dict] = []
@@ -111,7 +115,7 @@ def generate_v0(
             if on_event:
                 on_event(f"R:{t}", {"section": sid, **(a if isinstance(a, dict) else {})})
 
-        wm = run_research_scope(scope, searcher, verifier, model_spec, on_event=_relay)
+        wm = blocks.research_scope(scope, searcher, verifier, model_spec, on_event=_relay)
         (ws / "evidence" / f"{sid}.md").write_text(wm.export_evidence(), encoding="utf-8")
         evidence = [
             {
@@ -124,7 +128,7 @@ def generate_v0(
         ]
         if on_event:
             on_event("write_start", {"section": sid, "evidence": len(evidence)})
-        text, items, stats = write_section(
+        text, items, stats = blocks.write_section(
             sec, evidence, model_spec, verifier=verifier, guardrail=guardrail,
             plan_first=plan_first,
             on_event=lambda t, a: on_event and on_event(f"W:{t}", a),

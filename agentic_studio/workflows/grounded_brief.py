@@ -30,8 +30,8 @@ import yaml
 
 from agentic_studio import prompts
 from agentic_studio.core.judgment import JudgmentItem
+from agentic_studio.infra.blocks import BuildingBlocks, default_blocks
 from agentic_studio.infra.data import ProviderSet, build_provider_set
-from agentic_studio.infra.writing import write_section
 from agentic_studio.infra.writing.artifacts import FIG_TOKEN, TAB_TOKEN, number_artifacts
 from agentic_studio.infra.writing.assemble import assemble
 
@@ -395,13 +395,16 @@ def run_brief(
     guardrail: bool = True,
     plan_first: bool = False,
     max_expand: int | None = None,
+    blocks: BuildingBlocks | None = None,
 ) -> dict:
     """plugin + scope dict → 逐节取证据+撰写（并行）→ 装配 → 落 workspace（含状态/快照）。
 
     guardrail=False：关写作微环的确定性自纠修复（仍测量入队）——E3 phase-2 ablation。
     plan_first=True：先定计划再写（draft-first 对照）——E3 灵魂 ablation。
     max_expand=0：关字数扩写环（测完整性机制；None=用 write_section 默认）。
+    blocks：注入的 building-block 原语束（写作微环等）；None → 从内置注册表解析（组合点在注册表）。
     """
+    blocks = blocks or default_blocks()
     started = datetime.now().isoformat(timespec="seconds")
     plugin = load_plugin(plugin_dir)
     outline, style = plugin["outline"], plugin["style"]
@@ -462,7 +465,7 @@ def run_brief(
                     "key_question": sec.get("key_question", ""),
                     "word_count": sec.get("target_words") or 0,
                 }
-                text, items, stats = write_section(
+                text, items, stats = blocks.write_section(
                     section_dict, evidence, model_spec, lang=lang, style=style,
                     verifier=verifier, guardrail=guardrail, plan_first=plan_first,
                     **({"max_expand": max_expand} if max_expand is not None else {}),
@@ -617,12 +620,14 @@ def revise_section(
     *,
     provider_set: ProviderSet | None = None,
     verifier: Any = None,
+    blocks: BuildingBlocks | None = None,
 ) -> dict:
     """按指令重写**一节**（重取证据 + grounded 重写 + 数字护栏），不重跑全篇。
 
     依赖 run_brief 落盘的 brief_state.json；修订后整篇重装配（[N] 重编号保持一致），
     该节此前的 open 判断项自动标 superseded（指向旧文本的条目随修订失效）。
     """
+    blocks = blocks or default_blocks()
     ws = Path(workspace)
     f = ws / STATE_FILE
     if not f.exists():
@@ -667,7 +672,7 @@ def revise_section(
             "key_question": leaf.get("key_question", ""),
             "word_count": leaf.get("target_words") or 0,
         }
-        text, items, stats = write_section(
+        text, items, stats = blocks.write_section(
             section_dict, evidence, model_spec,
             lang=plugin["outline"].get("language", "中文"),
             style=plugin["style"], verifier=verifier,

@@ -46,11 +46,13 @@ desktop/                    Tauri 外壳与前端（开发中）
 | `web.py` | Jina / Tavily 搜索与抓取，开关控制 | 已实现 |
 | `resources.py` / `db_tools.py` | 多库挂载 `/db/<alias>` 与 `run_sql` / `list_databases`（只读池，纵深护栏） | 已实现 |
 | `corpus/` | 三粒度检索：`embed.py`（bge-m3 与 MMR）、`loader.py`、`tools.py`（semantic / keyword / read_doc） | 已实现 |
-| `research/` | grounded-write 研究内核：`loop.py`（研究子环）、`fanout.py`（递归多 agent map-reduce）、`md_corpus.py`、`state.py`、`search.py`、`verify.py` | 已实现并验证 |
-| `writing/` | `compose.py`（写作微环与 number_check）、`artifacts.py`（figures / tables 确定性渲染） | 已实现 |
+| `blocks.py` | **building-block 能力**：把研究子环 / 递归fanout / 写作微环 / number_check 登记为一等可复用编排原语（`agent_facing=False`），`resolve_blocks(registry)` 解析成 `BuildingBlocks` 注入 workflow 骨架（见 [refactor-capability-decomposition.md](refactor-capability-decomposition.md)） | 本次新增 |
+| `research/` | 研究原语实现：`loop.py`（研究子环）、`fanout.py`（递归多 agent map-reduce）、`md_corpus.py`、`state.py`、`search.py`、`verify.py`（经 `blocks.py` 登记为 building-block） | 已实现并验证 |
+| `writing/` | 写作原语实现：`compose.py`（写作微环与 number_check）、`artifacts.py`（figures / tables 确定性渲染）（经 `blocks.py` 登记为 building-block） | 已实现 |
 | `data/` | `metric_store.py`（安全 DB 取数中介）、`providers.py`（EvidenceProvider） | 已实现 |
 | `approval.py` | 工具人审闸：`ApprovalGate` 与 `HumanApprovalMiddleware.wrap_tool_call` | 本次新增 |
 | `soft_interrupt.py` | 软中断：`Inbox` 与 `SoftInterruptMiddleware.before_model`（注入点 D） | 本次新增 |
+| `context_offload.py` | **上下文工程中间件**（harness runtime 前沿）：`ToolResultOffload.wrap_tool_call` 把超阈值工具结果**入历史前**全文落 `tool_outputs/`，上下文只留预览 + `read_file` 指针（workspace-as-state 推论；provider 无关、确定性、不丢真值；守 tool_use/tool_result 配对）。与 deepagents 默认 `SummarizationMiddleware` 互补——它管单条结果体量、摘要器管历史整体 | 本次新增 |
 | `swarm/` | 动态多 agent（见 [multi-agent.md](multi-agent.md)）：registry / runtime / plan / conflict / worktree | 本次新增 |
 | `providers/catalog.py` | 模型目录：model 到 {tier, auth_env, ctx} 的映射，按角色路由 | 本次新增 |
 | `trajectory.py` | 决策轨迹记录器：消费 SessionEvent 聚合落 JSONL（roadmap E1，接入 `DeepAgentsSession.prompt` 旁路） | 本次新增 |

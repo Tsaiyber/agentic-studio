@@ -50,6 +50,26 @@ class Memory:
             return []
         return sorted(p.stem for p in self._dir.glob("*.md"))
 
+    def search(self, query: str, k: int = 5) -> list[tuple[str, str]]:
+        """长期召回：对已存 notes 按关键词相关度检索（自足，无需外部索引）。返回 [(key, 片段)]。
+
+        中英混合：整串子串命中权重高 + 分词（CJK 连块作一 term）词频叠加。分层记忆的「长期」层
+        用积累的 notes 本身当可检索记忆库——不确定 key 时按内容找回。
+        """
+        q = query.strip().lower()
+        if not q:
+            return []
+        terms = [t for t in re.split(r"[^0-9a-z一-鿿]+", q) if t]
+        scored: list[tuple[int, str, str]] = []
+        for key in self.notes():
+            text = self.read(key) or ""
+            low = text.lower()
+            score = low.count(q) * 3 + sum(low.count(t) for t in terms)
+            if score:
+                scored.append((score, key, text))
+        scored.sort(key=lambda x: (-x[0], x[1]))
+        return [(key, text[:200].replace("\n", " ")) for _, key, text in scored[:k]]
+
     # ── 短期记忆（会话历史）──
     def recent(self) -> list[dict]:
         """最近对话（短期），无 history_fn 时返回空。"""

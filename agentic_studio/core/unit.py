@@ -51,6 +51,9 @@ class UnitManifest(BaseModel):
     version: str = "0.1.0"
     description: str = ""
     execution_mode: ExecutionMode = ExecutionMode.AUTONOMOUS  # 自治档(§12)
+    agent_facing: bool = True  # True=工厂产 agent 工具(叶子能力/workflow driver);
+    #                            False=building-block 编排原语(供 workflow 组合,不注入为 agent tool,
+    #                            守不变量 9;见 docs/refactor-capability-decomposition.md §2.1)
 
     # —— 承载声明(平台据此装配)——
     tools: list[str] = Field(default_factory=list)            # 该功能提供的工具(capability)
@@ -131,6 +134,20 @@ class UnitRegistry:
         return [
             e.manifest for e in self._units.values()
             if kind is None or e.manifest.kind == kind
+        ]
+
+    def mountable(self) -> list[UnitManifest]:
+        """可直接挂进会话（注入 agent 工具）的单位：叶子能力 + workflow driver。
+
+        判据 = agent_facing ∧ 有工厂 ∧ 非 scripted。排除 building-block 编排原语
+        （agent_facing=False，只能被 workflow 组合）与 scripted workflow（走私有子图引擎，
+        非工具注入）。这是「用户能放进 capabilities 列表的名字」的单一真相。
+        """
+        return [
+            e.manifest for e in self._units.values()
+            if e.manifest.agent_facing
+            and e.factory is not None
+            and e.manifest.execution_mode is not ExecutionMode.SCRIPTED
         ]
 
     def validate_targets(self) -> list[str]:

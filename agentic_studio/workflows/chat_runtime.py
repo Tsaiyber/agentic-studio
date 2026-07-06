@@ -33,20 +33,33 @@ from agentic_studio.core.unit import (
     UnitManifest,
     UnitRegistry,
 )
+from agentic_studio.infra.blocks import (
+    NUMBER_CHECK,
+    RECURSIVE_FANOUT,
+    RESEARCH_LOOP,
+    WRITING_MICROLOOP,
+    register_building_blocks,
+)
 from agentic_studio.infra.llm import get_chat_model
 from agentic_studio.workflows import grounded_brief as gb
 
 # ───────────────────────── runtime 级工具（skill 挂载/拉起）─────────────────────────
 
 
-def make_runtime_tools(skills_root: str, active_capabilities: set[str] | None = None) -> list:
+def make_runtime_tools(
+    skills_root: str,
+    active_capabilities: set[str] | None = None,
+    *,
+    session_skills: str | None = None,
+) -> list:
     """list_skills / launch_skill：人把 skill 放进 skills 目录 = 挂载；agent 按需拉起。
 
-    **挂载=可见(harness.md 决策 5)**:能力(`kind: capability`)只在**本会话已挂载**时才列出/可
-    拉起,否则会"广告但没装备"——SKILL.md 指引去调一个本会话没注入的工具,死路。领域 plugin /
-    研究 skill(非 capability)是知识/数据,始终可见。
+    **两个来源**：内置 `skills_root`（只读；能力 `kind: capability` 仅本会话已挂载时才可见/可拉起，
+    **挂载=可见 决策 5**，否则"广告但没装备"）+ 会话技能目录 `session_skills`（`workspace/skills`：
+    agent 运行期**自造/加载**的 skill —— 始终可见、可拉起，同名覆盖内置。这是自扩展 harness 的读侧。
     """
     root = Path(skills_root)
+    sess = Path(session_skills) if session_skills else None
     active = active_capabilities or set()
 
     def _meta(f: Path) -> tuple[str, str]:
@@ -59,35 +72,47 @@ def make_runtime_tools(skills_root: str, active_capabilities: set[str] | None = 
         return desc, kind
 
     def _gated(name: str, kind: str) -> bool:
-        """该 skill 是否因"未挂载的能力"而应隐藏。"""
+        """该内置 skill 是否因"未挂载的能力"而应隐藏（会话 skill 不 gate）。"""
         return kind == "capability" and name not in active
+
+    def _dirs():
+        """(skill_dir, is_session) 迭代：会话技能优先、按 name 去重。"""
+        seen: set[str] = set()
+        bases = ([(sess, True)] if sess else []) + [(root, False)]
+        for base, is_sess in bases:
+            if not base.is_dir():
+                continue
+            for d in sorted(base.iterdir()):
+                if d.name in seen or not (d / "SKILL.md").is_file():
+                    continue
+                seen.add(d.name)
+                yield d, is_sess
 
     @tool
     def list_skills() -> str:
-        """列出本会话**已挂载**、可拉起的 skill（已挂载能力 + 领域 plugin；名称+简介）。"""
+        """列出本会话可拉起的 skill（内置已挂载能力/plugin + 会话自造 skill；名称+简介）。"""
         rows = []
-        for d in sorted(root.iterdir()):
-            f = d / "SKILL.md"
-            if not f.is_file():
-                continue
-            desc, kind = _meta(f)
-            if _gated(d.name, kind):
-                continue  # 未挂载的能力不广告（决策 5）
-            rows.append(f"- {d.name}（{kind or 'skill'}）：{desc}")
+        for d, is_sess in _dirs():
+            desc, kind = _meta(d / "SKILL.md")
+            if not is_sess and _gated(d.name, kind):
+                continue  # 内置未挂载能力不广告（决策 5）；会话 skill 始终可见
+            rows.append(f"- {d.name}（{'会话' if is_sess else (kind or 'skill')}）：{desc}")
         return "已挂载 skill：\n" + "\n".join(rows)
 
     @tool
     def launch_skill(name: str) -> str:
-        """拉起（加载）一个已挂载的 skill：返回其 SKILL.md 全文作为后续操作的指引。"""
-        f = root / name / "SKILL.md"
-        if not f.is_file():
-            return f"无此 skill：{name}。可先调 list_skills 查看可用 skill。"
-        _desc, kind = _meta(f)
-        if _gated(name, kind):
-            avail = "、".join(sorted(active)) or "（无）"
-            return (f"能力「{name}」未在本会话挂载（其工具未注入，拉起也调不到）。"
-                    f"本会话已挂载能力：{avail}。")
-        return f"已拉起 skill「{name}」，按以下指引执行：\n\n{f.read_text(encoding='utf-8')}"
+        """拉起（加载）一个 skill：返回其 SKILL.md 全文作为后续操作的指引。"""
+        for d, is_sess in _dirs():
+            if d.name != name:
+                continue
+            f = d / "SKILL.md"
+            _desc, kind = _meta(f)
+            if not is_sess and _gated(name, kind):
+                avail = "、".join(sorted(active)) or "（无）"
+                return (f"能力「{name}」未在本会话挂载（其工具未注入，拉起也调不到）。"
+                        f"本会话已挂载能力：{avail}。")
+            return f"已拉起 skill「{name}」，按以下指引执行：\n\n{f.read_text(encoding='utf-8')}"
+        return f"无此 skill：{name}。可先调 list_skills 查看可用 skill。"
 
     return [list_skills, launch_skill]
 
@@ -102,6 +127,7 @@ def make_grounded_write_tools(
     closers: list[Callable[[], None]],
     *,
     full_body: bool = True,
+    registry: UnitRegistry | None = None,
 ) -> list:
     """gw_* 工具：以 plugin 名为参数（会话不绑死单 plugin）。
 
@@ -111,7 +137,13 @@ def make_grounded_write_tools(
     - generate/revise 经同一把 workspace 锁串行化（防同轮并发工具调用交错写产物）。
     - full_body=False（统一 workspace 外壳）：generate 返回摘要 + "先 read_file 再汇报"指引，
       不整篇回灌上下文；True（裸外壳，无文件工具）：返回全文（唯一 grounding 通道）。
+
+    building-block 原语（写作微环/number_check/研究子环等）**从注册表解析**注入 run_brief，
+    而非骨架内写死 import（组合点显式；见 docs/refactor-capability-decomposition.md）。
     """
+    from agentic_studio.infra.blocks import default_blocks, resolve_blocks
+
+    blocks = resolve_blocks(registry) if registry is not None else default_blocks()
     root = Path(skills_root)
     meta_cache: dict[str, dict] = {}
     pset_cache: dict[str, Any] = {}
@@ -231,7 +263,7 @@ def make_grounded_write_tools(
             try:
                 res = gb.run_brief(
                     info["dir"], model_spec, workspace,
-                    scope=norm, provider_set=pset, verifier=_verifier_get(),
+                    scope=norm, provider_set=pset, verifier=_verifier_get(), blocks=blocks,
                 )
             except ValueError as e:
                 return f"无法生成：{e}"
@@ -255,7 +287,7 @@ def make_grounded_write_tools(
                 info = _meta(plugin)
                 res = gb.revise_section(
                     info["dir"], workspace, section_id, instruction, model_spec,
-                    provider_set=_pset(plugin), verifier=_verifier_get(),
+                    provider_set=_pset(plugin), verifier=_verifier_get(), blocks=blocks,
                 )
             except ValueError as e:
                 return f"无法修订：{e}"
@@ -583,22 +615,164 @@ def make_python_tools(  # noqa: ANN001
     return [run_python]
 
 
+def make_memory_tools(  # noqa: ANN001
+    skills_root, workspace, model_spec, closers, *, full_body=True, mounts=None
+):
+    """memory capability：**持久工作记忆**（harness runtime 前沿；roadmap F2）。
+
+    把 `infra/memory.py::Memory` 接成 agent 可见工具——agent 主动记事/回取，落
+    `workspace/memory/<key>.md`，**跨回合与续跑仍在**（同 workspace + SqliteSaver 线程续跑）。
+    长程任务连贯性靠此：把用户偏好/任务约束/已确认结论/下次接着做的事写下来，不塞进对话上下文。
+    """
+    from agentic_studio.infra.memory import Memory
+
+    mem = Memory(workspace)
+
+    @tool
+    def remember(key: str, text: str) -> str:
+        """记一条持久记忆。key=短标识（如 'user_prefs'/'open_q'），text=内容；同 key 覆盖。
+        用于：用户偏好、任务约束、已确认结论、下次接着做的事。**长任务开工前先 list_memory。**"""
+        mem.note(key, text)
+        return f"已记住「{key}」（{len(text)} 字）。"
+
+    @tool
+    def recall(key: str) -> str:
+        """按 key 读回一条记忆；没有则提示。不确定有哪些时先 list_memory。"""
+        v = mem.read(key)
+        return v if v is not None else f"无「{key}」这条记忆（用 list_memory 看已有的）。"
+
+    @tool
+    def list_memory() -> str:
+        """列出已存记忆的 key（开工/续跑时先看有没有相关上下文）。"""
+        keys = mem.notes()
+        return "已存记忆：" + ("、".join(keys) if keys else "（空）")
+
+    @tool
+    def search_memory(query: str) -> str:
+        """**长期召回**：按内容检索已存记忆（不确定 key 时用它按主题找回）。返回命中 key + 片段。"""
+        hits = mem.search(query)
+        if not hits:
+            return f"没有与「{query}」相关的记忆。"
+        return "相关记忆：\n" + "\n".join(f"- {key}：{snip}" for key, snip in hits)
+
+    return [remember, recall, list_memory, search_memory]
+
+
+def make_skills_tools(  # noqa: ANN001
+    skills_root, workspace, model_spec, closers, *, full_body=True, mounts=None
+):
+    """skills capability：**自扩展 harness**（前沿）——agent 运行期自造/加载/卸载 skill。
+
+    skill = 一份 SKILL.md（渐进式披露的**政策/操作规程**，编排现有工具；不是新增工具，与
+    Anthropic Agent Skills 同模型）。落 `workspace/skills/<slug>/`，随即被 list_skills/launch_skill
+    发现拉起——**无需重建引擎**（skill 是按需读取的文件）。写入受 ApprovalGate 可闸、限本会话工作区。
+    """
+    import shutil
+
+    sdir = Path(workspace) / "skills"
+    builtin = Path(skills_root)
+
+    def _slug(name: str) -> str:
+        return re.sub(r"[^0-9A-Za-z_一-鿿-]+", "-", name or "").strip("-") or "skill"
+
+    @tool
+    def create_skill(name: str, description: str, instructions: str) -> str:
+        """自造一个 skill（把一套操作规程/工作流沉淀成可复用政策，编排现有工具）：写 SKILL.md 到
+        会话技能库，随即可 list_skills 看到、launch_skill 拉起。name 唯一；禁与内置重名。"""
+        slug = _slug(name)
+        if (builtin / slug).is_dir():
+            return f"「{slug}」与内置 skill 重名，换个名字（禁覆盖内置）。"
+        d = sdir / slug
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "SKILL.md").write_text(
+            f"---\nname: {slug}\ndescription: {description}\nkind: skill\n---\n\n{instructions}\n",
+            encoding="utf-8",
+        )
+        return f"已创建会话 skill「{slug}」（list_skills 可见、launch_skill 可拉起）。"
+
+    @tool
+    def load_skill(source: str, name: str = "") -> str:
+        """从本地文件夹加载一个现成 skill（须含 SKILL.md）到会话技能库。source=文件夹路径。"""
+        src = Path(source).expanduser()
+        if not (src / "SKILL.md").is_file():
+            return f"{source} 下没有 SKILL.md，不是有效 skill 目录。"
+        slug = _slug(name or src.name)
+        if (builtin / slug).is_dir():
+            return f"「{slug}」与内置 skill 重名，用 name= 换个名。"
+        shutil.copytree(src, sdir / slug, dirs_exist_ok=True)
+        return f"已加载 skill「{slug}」到会话技能库。"
+
+    @tool
+    def unload_skill(name: str) -> str:
+        """卸载（删除）一个**会话** skill；内置 skill 不可删。"""
+        slug = _slug(name)
+        d = sdir / slug
+        if not d.is_dir():
+            return f"会话技能库里没有「{slug}」（内置 skill 不可卸载）。"
+        shutil.rmtree(d, ignore_errors=True)
+        return f"已卸载会话 skill「{slug}」。"
+
+    return [create_skill, load_skill, unload_skill]
+
+
+def make_compaction_tools(  # noqa: ANN001
+    skills_root, workspace, model_spec, closers, *, full_body=True, mounts=None
+):
+    """compaction capability：上下文管理/压缩的 **workspace-as-state 形态**（前沿）。
+
+    与 deepagents 默认摘要器（in-context 压历史）+ ToolResultOffload（单条结果卸载）成体系：
+    `compact` 把进展压成**结构化、可续跑的检查点**落 `workspace/progress.md`——上下文被摘要/精简、
+    甚至换会话续跑后，agent 仍能 read_file `/progress.md` 找回主线。确定性、provider 无关。
+    """
+    prog = Path(workspace) / "progress.md"
+
+    @tool
+    def compact(done: str, key_facts: str = "", open_items: str = "", next_step: str = "") -> str:
+        """把当前进展压成结构化检查点写入 /progress.md（长任务里周期性调用；同调覆盖）。
+        done=已完成、key_facts=关键事实/数字、open_items=未决项、next_step=下一步。
+        上下文被压缩/换会话后 read_file /progress.md 即可找回主线——不必把全过程留在对话里。"""
+        parts = ["# 进展检查点\n", f"## 已完成\n{done.strip() or '（无）'}\n"]
+        for title, val in (("关键事实", key_facts), ("未决", open_items), ("下一步", next_step)):
+            if val.strip():
+                parts.append(f"## {title}\n{val.strip()}\n")
+        body = "\n".join(parts)
+        prog.parent.mkdir(parents=True, exist_ok=True)
+        prog.write_text(body, encoding="utf-8")
+        return (f"已压缩进展到 /progress.md（{len(body)} 字）。"
+                "上下文被摘要/精简后 read_file /progress.md 可找回主线。")
+
+    @tool
+    def read_progress() -> str:
+        """读回进展检查点（/progress.md）；续跑/长任务开工时先看它。"""
+        if prog.is_file():
+            return prog.read_text(encoding="utf-8")
+        return "尚无进展检查点（compact 后生成）。"
+
+    return [compact, read_progress]
+
+
 def build_default_unit_registry() -> UnitRegistry:
     """内置功能单位（§7）：capability 带工具工厂；workflow 先 manifest-only（经驱动器调）。
 
     这是"单一注册表替掉两套"的落点：capability 与 workflow 同表，以 kind 区分。
     """
     reg = UnitRegistry()
+    # grounded-writing：**真 workflow**（组合可复用 building-block 原语），带 agent-facing driver
+    # 工具集（gw_*）。用户可见名 /grounded-writing 不变；编排从组合的原语解析（组合点显式化，
+    # 见 docs/refactor-capability-decomposition.md）。
     reg.register(
         UnitManifest(
-            name="grounded-writing", kind=UnitKind.CAPABILITY,
+            name="grounded-writing", kind=UnitKind.WORKFLOW,
             execution_mode=ExecutionMode.GUARDED,  # 出交付物、带深度（护栏 enforcement 待建，§26）
             description="有据写作：证据驱动+引用+数字护栏+判断队列+诚实缺口（/grounded-writing）",
+            composes=[WRITING_MICROLOOP, NUMBER_CHECK, RESEARCH_LOOP, RECURSIVE_FANOUT],
             tools=["gw_plugins", "gw_scope_schema", "gw_availability", "gw_generate",
                    "gw_revise", "gw_judgments", "gw_resolve_judgment"],
         ),
         factory=make_grounded_write_tools, origin="builtin",
     )
+    # 可复用编排原语（building-block；agent_facing=False；供上面的 workflow 组合，不作 agent tool）
+    register_building_blocks(reg)
     reg.register(
         UnitManifest(
             name="metric-query", kind=UnitKind.CAPABILITY,
@@ -635,11 +809,40 @@ def build_default_unit_registry() -> UnitRegistry:
         ),
         factory=make_python_tools, origin="builtin",
     )
-    # workflow（manifest-only：经驱动器/子图调用，不作为会话工具注入）
+    reg.register(
+        UnitManifest(
+            name="memory", kind=UnitKind.CAPABILITY,
+            execution_mode=ExecutionMode.AUTONOMOUS,  # 记事/回取叶子，不产交付物
+            description="分层记忆：工作层 remember/recall + 长期召回 search_memory（跨回合持久）",
+            tools=["remember", "recall", "list_memory", "search_memory"],
+        ),
+        factory=make_memory_tools, origin="builtin",
+    )
+    reg.register(
+        UnitManifest(
+            name="skills", kind=UnitKind.CAPABILITY,
+            execution_mode=ExecutionMode.AUTONOMOUS,  # 写会话工作区；审批模式下 ApprovalGate 可闸
+            description="自扩展技能：运行期自造/加载/卸载会话 skill（SKILL.md 政策，编排现有工具）",
+            tools=["create_skill", "load_skill", "unload_skill"],
+        ),
+        factory=make_skills_tools, origin="builtin",
+    )
+    reg.register(
+        UnitManifest(
+            name="compaction", kind=UnitKind.CAPABILITY,
+            execution_mode=ExecutionMode.AUTONOMOUS,  # 写 /progress.md 检查点，不产交付物
+            description="上下文压缩：compact 进展→/progress.md 可续跑检查点 + read_progress 找回",
+            tools=["compact", "read_progress"],
+        ),
+        factory=make_compaction_tools, origin="builtin",
+    )
+    # grounded-write：向后兼容**别名** workflow（旧名；plugin targets / 轨迹 / 脚本仍引用）→
+    # 组合真 workflow grounded-writing（resolve_units 递归到其 driver）。
     reg.register(
         UnitManifest(
             name="grounded-write", kind=UnitKind.WORKFLOW,
-            description="有据写作驱动器（一次性出简报）", composes=["grounded-writing"],
+            description="有据写作驱动器（grounded-writing 的别名，向后兼容）",
+            composes=["grounded-writing"],
         ), origin="builtin",
     )
     reg.register(
@@ -656,9 +859,10 @@ def build_default_unit_registry() -> UnitRegistry:
 DEFAULT_UNIT_REGISTRY = build_default_unit_registry()
 
 # 兼容视图（派生自单一注册表）：旧引用 CAPABILITY_TOOLSETS 继续可用，但来源已是 UnitRegistry。
+# 口径 = 可挂载单位（叶子能力 + workflow driver）；building-block 原语（agent_facing=False）不入表。
 CAPABILITY_TOOLSETS: dict[str, Callable[..., list]] = {
     m.name: DEFAULT_UNIT_REGISTRY.get(m.name).factory
-    for m in DEFAULT_UNIT_REGISTRY.list(UnitKind.CAPABILITY)
+    for m in DEFAULT_UNIT_REGISTRY.mountable()
 }
 
 
@@ -729,17 +933,23 @@ def build_capability_tools(
     closers: list[Callable[[], None]] = []
     cap_tools: list = []
     active: set[str] = set()
-    avail = [m.name for m in reg.list(UnitKind.CAPABILITY)]
+    mountable = {m.name for m in reg.mountable()}  # 叶子能力 + workflow driver（gw 等）
+    avail = sorted(mountable)
     for cap in capabilities:
-        if cap not in reg or reg.get(cap).manifest.kind is not UnitKind.CAPABILITY:
-            raise ValueError(f"未注册的能力：{cap}。已注册：{', '.join(avail)}")
+        if cap not in mountable:
+            raise ValueError(f"不可挂载的能力/工作流：{cap}。可挂载：{', '.join(avail)}")
         factory = reg.get(cap).factory
+        params = inspect.signature(factory).parameters
         kw: dict[str, Any] = {"full_body": full_body}
-        if mounts is not None and "mounts" in inspect.signature(factory).parameters:
+        if mounts is not None and "mounts" in params:
             kw["mounts"] = mounts
+        if "registry" in params:  # workflow driver 据此从注册表解析 building-block 原语
+            kw["registry"] = reg
         cap_tools += factory(skills_root, workspace, model_spec, closers, **kw)
         active.add(cap)
-    tools = make_runtime_tools(skills_root, active) + cap_tools
+    # 会话技能目录（workspace/skills）：list_skills/launch_skill 也扫它 → agent 自造/加载的可拉起
+    session_skills = str(Path(workspace) / "skills")
+    tools = make_runtime_tools(skills_root, active, session_skills=session_skills) + cap_tools
     return tools, closers
 
 
