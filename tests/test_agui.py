@@ -18,6 +18,10 @@ class _FakeEngine:
             text="[✓ 已画图] figures/chart-1.plotly.json",  # 工具结果 → TOOL_CALL_RESULT
             data={"args": {"figure": {"data": [{"type": "bar"}]}}},
         )
+        # 回合用量/成本 → CustomEvent（状态栏）
+        yield SessionEvent(type="usage", data={
+            "model": "deepseek:deepseek-chat",
+            "input": 100, "output": 50, "cost": 0.000123})
         yield SessionEvent(type="agent_end")
 
 
@@ -55,6 +59,7 @@ def test_agui_streams_agui_events(tmp_path):
     assert "TOOL_CALL_END" in body
     # tool_end.text → TOOL_CALL_RESULT（前端渲染器 result，render_chart 据此取图路径）
     assert "TOOL_CALL_RESULT" in body and "chart-1.plotly.json" in body
+    assert "usage" in body and "0.000123" in body             # usage → CUSTOM 事件（状态栏成本）
     assert "RUN_FINISHED" in body                              # agent_end → run finished
 
 

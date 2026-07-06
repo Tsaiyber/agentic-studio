@@ -70,6 +70,20 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .panel.center { position: relative; min-width: 0; overflow: hidden; background: var(--bg); }
 .panel.center > * { height: 100%; min-height: 0; }
 
+/* 底部状态栏（参考 Codex/Claude Code）：细上边框、等宽；彩色只落在运行点与成本（调性一致） */
+.statusbar {
+  display: flex; align-items: center; gap: 8px; height: 24px; flex: 0 0 auto;
+  padding: 0 10px; border-top: 1px solid var(--line); background: var(--panel);
+  font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace;
+}
+.statusbar .sb-item { white-space: nowrap; }
+.statusbar .sb-model { color: var(--fg); }
+.statusbar .sb-sep { color: var(--line-2); }
+.statusbar .sb-spacer { flex: 1; }
+.statusbar .sb-cost { color: var(--accent); }
+.statusbar .sb-dot { width: 7px; height: 7px; border: 1px solid var(--line-2); flex: 0 0 auto; }
+.statusbar .sb-dot.on { border-color: var(--accent); background: var(--accent); }
+
 /* ── 通用件 ── */
 .sec { margin-top: 16px; }
 .sec-h {

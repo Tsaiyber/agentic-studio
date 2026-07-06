@@ -5,6 +5,7 @@ import "./copilot-theme.css"; // 在 cpk 样式之后引入，覆写其语义变
 import { useEffect, useMemo, useState } from "react";
 
 import { Resources } from "./Resources";
+import type { Usage } from "./StatusBar";
 import {
   makeRenderChartRenderer,
   plotRenderer,
@@ -18,9 +19,11 @@ const ENGINE = "http://127.0.0.1:8765";
 export function ChatPane({
   sessionId,
   onRunningChange,
+  onUsage,
 }: {
   sessionId: string;
   onRunningChange?: (running: boolean) => void;
+  onUsage?: (u: Usage) => void;
 }) {
   // 自管 AG-UI agent，直连 /agui（无 Node runtime）。memo 一次，threadId 随会话切换。
   const agent = useMemo(() => new HttpAgent({ url: `${ENGINE}/agui` }), []);
@@ -29,15 +32,20 @@ export function ChatPane({
   // #1 运行态：订阅 agent 的 run 生命周期 → 上报给 App（运行中禁切会话/起新会话）。
   // 同会话内"发送"由 CopilotChat 自管 isRunning 已 gate（运行时发送键变停止键）。
   useEffect(() => {
-    if (!onRunningChange) return;
-    onRunningChange(agent.isRunning);
+    onRunningChange?.(agent.isRunning);
     const sub = agent.subscribe({
-      onRunStartedEvent: () => onRunningChange(true),
-      onRunFinishedEvent: () => onRunningChange(false),
-      onRunFailed: () => onRunningChange(false),
+      onRunStartedEvent: () => onRunningChange?.(true),
+      onRunFinishedEvent: () => onRunningChange?.(false),
+      onRunFailed: () => onRunningChange?.(false),
+      // 引擎回合末 usage 事件（后端观测/成本闭环）→ 状态栏（参考 Codex/Claude Code）
+      onCustomEvent: ({ event }) => {
+        if (event?.name === "usage" && event.value && onUsage) {
+          onUsage(event.value as Usage);
+        }
+      },
     });
     return () => sub.unsubscribe();
-  }, [agent, onRunningChange]);
+  }, [agent, onRunningChange, onUsage]);
 
   // 会话切换/打开：从引擎持久历史（/history，SqliteSaver 续跑态）灌入消息，让 CopilotChat 显示既往对话。
   useEffect(() => {

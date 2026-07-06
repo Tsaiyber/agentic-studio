@@ -533,6 +533,7 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
         import json
 
         from ag_ui.core import (
+            CustomEvent,
             RunAgentInput,
             RunErrorEvent,
             RunFinishedEvent,
@@ -588,6 +589,8 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
                             yield enc.encode(ToolCallResultEvent(
                                 message_id=f"{aid}-r", tool_call_id=aid,
                                 content=ev.text, role="tool"))
+                    elif ev.type == "usage":   # 回合用量/成本 → CustomEvent（前端状态栏）
+                        yield enc.encode(CustomEvent(name="usage", value=ev.data))
                     elif ev.type == "error":
                         yield enc.encode(RunErrorEvent(message=ev.text or "error"))
                         return

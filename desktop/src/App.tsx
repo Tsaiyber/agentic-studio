@@ -5,6 +5,7 @@ import { type Cmd, CommandPalette } from "./CommandPalette";
 import { DataPanel } from "./DataPanel";
 import { SessionList } from "./SessionList";
 import { SettingsDrawer } from "./SettingsDrawer";
+import { StatusBar, type Usage } from "./StatusBar";
 import { applyTheme, getTheme, toggleTheme } from "./theme";
 
 const ENGINE = "http://127.0.0.1:8765";
@@ -22,6 +23,14 @@ export default function App() {
     runningRef.current = b;
     setRunning(b);
   };
+  // 用量/成本状态栏（后端 usage 事件 → /agui CustomEvent）：上回合用量 + 本会话累计成本。
+  const [usage, setUsage] = useState<Usage | null>(null);
+  const [sessionCost, setSessionCost] = useState(0);
+  const onUsage = (u: Usage) => {
+    setUsage(u);
+    const c = u.cost;
+    if (typeof c === "number") setSessionCost((prev) => prev + c);
+  };
   const switchSession = (id: string, t: string) => {
     if (runningRef.current) return; // #1 运行中不切会话
     setActive(id);
@@ -31,6 +40,12 @@ export default function App() {
   useEffect(() => {
     applyTheme(getTheme());
   }, []);
+
+  // 切会话：重置用量/成本状态栏（累计成本按会话计）。
+  useEffect(() => {
+    setUsage(null);
+    setSessionCost(0);
+  }, [active]);
 
   // ⌘K / Ctrl+K 唤起命令面板
   useEffect(() => {
@@ -137,9 +152,11 @@ export default function App() {
         {leftOpen && (
           <SessionList active={active} onSelect={switchSession} disabled={running} />
         )}
-        <ChatPane sessionId={active} onRunningChange={setRun} />
+        <ChatPane sessionId={active} onRunningChange={setRun} onUsage={onUsage} />
         {rightOpen && <DataPanel sessionId={active} />}
       </div>
+
+      <StatusBar running={running} usage={usage} sessionCost={sessionCost} />
 
       <SettingsDrawer
         open={settingsOpen}
