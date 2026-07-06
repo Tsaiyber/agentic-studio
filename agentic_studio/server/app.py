@@ -315,6 +315,16 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
         caps, plugins = resolve_units(skills_root)
         return {"capabilities": caps, "plugins": plugins}
 
+    @app.get("/models")
+    def models() -> dict:
+        """模型目录（快速切换用）：id · tier · 是否持有 key（供设置下拉）。"""
+        from agentic_studio.infra.providers import catalog
+
+        return {"models": [
+            {"id": m.id, "tier": m.tier, "available": catalog.is_available(m)}
+            for m in catalog.list_models()
+        ]}
+
     @app.get("/skills")
     def skills() -> dict:
         """全部功能单位（能力 / 工作流 / 领域 plugin）+ 类别 + 描述，供 skill/plugin 管理面板。"""

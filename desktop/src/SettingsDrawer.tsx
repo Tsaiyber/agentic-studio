@@ -19,6 +19,11 @@ interface UnitMeta {
   kind: string; // "UnitKind.workflow" | "UnitKind.capability" | …
   description: string;
 }
+interface ModelInfo {
+  id: string;
+  tier: string;
+  available: boolean;
+}
 
 export function SettingsDrawer({
   open,
@@ -34,6 +39,7 @@ export function SettingsDrawer({
   const [model, setModel] = useState("");
   const [mcp, setMcp] = useState<Mcp[]>([]);
   const [units, setUnits] = useState<Record<string, UnitMeta>>({});
+  const [models, setModels] = useState<ModelInfo[]>([]);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ name: "", command: "", args: "" });
 
@@ -59,6 +65,11 @@ export function SettingsDrawer({
         });
         setUnits(m);
       })
+      .catch(() => {});
+    // 模型目录（快速切换下拉）
+    fetch(`${ENGINE}/models`)
+      .then((r) => r.json())
+      .then((d: { models?: ModelInfo[] }) => setModels(d.models ?? []))
       .catch(() => {});
   }, [sessionId]);
   useEffect(() => {
@@ -86,6 +97,11 @@ export function SettingsDrawer({
     patch({ capabilities: next }, (c) => setCfg({ ...cfg, capabilities: c.capabilities }));
   };
   const applyModel = () => patch({ model }, (c) => cfg && setCfg({ ...cfg, model: c.model }));
+  const pickModel = (id: string) => {
+    if (!id) return;
+    setModel(id);
+    patch({ model: id }, (c) => cfg && setCfg({ ...cfg, model: c.model }));
+  };
 
   const addMcp = () => {
     if (!form.name.trim() || !form.command.trim()) return;
@@ -136,12 +152,29 @@ export function SettingsDrawer({
 
         <div className="sec">
           <div className="sec-h">模型</div>
+          {models.length > 0 && (
+            <select
+              className="cfg-in"
+              value={models.some((m) => m.id === model) ? model : ""}
+              disabled={busy}
+              onChange={(e) => pickModel(e.target.value)}
+              style={{ marginBottom: 6 }}
+            >
+              <option value="">快速切换…</option>
+              {models.map((m) => (
+                <option key={m.id} value={m.id} disabled={!m.available}>
+                  {m.id} · {m.tier}
+                  {m.available ? "" : "（无 key）"}
+                </option>
+              ))}
+            </select>
+          )}
           <div className="res-row">
             <input
               className="cfg-in"
               value={model}
               onChange={(e) => setModel(e.target.value)}
-              placeholder="provider:model"
+              placeholder="provider:model（或上方快速切换）"
             />
             <button className="mini" disabled={busy} onClick={applyModel}>
               应用

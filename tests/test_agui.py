@@ -259,6 +259,16 @@ def test_session_digest_endpoint(tmp_path):
     assert client.get("/sessions/nope/digest").json()["steps"] == 0
 
 
+def test_models_endpoint(tmp_path):
+    """模型目录端点（快速切换下拉用）：id/tier/available。"""
+    from fastapi.testclient import TestClient
+    client = TestClient(_app(tmp_path))
+    ms = client.get("/models").json()["models"]
+    ids = {m["id"] for m in ms}
+    assert "anthropic:claude-opus-4-8" in ids and "deepseek:deepseek-chat" in ids
+    assert all("tier" in m and "available" in m for m in ms)
+
+
 def test_session_skills_list_and_delete(tmp_path):
     """技能面板：列内置能力/工作流 + 会话自造 skill；删会话 skill（内置不受影响）。"""
     from pathlib import Path
