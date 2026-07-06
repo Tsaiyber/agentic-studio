@@ -15,6 +15,7 @@ agentic-studio 是一个基于工作区（workspace-based）的 agent runtime / 
 | [packaging.md](packaging.md) | 桌面分发：Tauri 外壳 + Python 引擎 sidecar 打包 | 构建可执行程序者 |
 | [roadmap.md](roadmap.md) | 待建项与优先级：承载契约、workflow 骨架、生态接轨、学习与评测基础设施 | 规划与排期者 |
 | [refactor-capability-decomposition.md](refactor-capability-decomposition.md) | grounded-write 拆解为 workflow + 可复用 building-block 能力（capability 两种角色的精确化） | 修改承载/组合结构者 |
+| [data-compute-skeleton.md](data-compute-skeleton.md) | 第二个 workflow 骨架（数据计算）+ 受控计算 sandbox + 计算 grounding（B1/B2 设计与 P0 落地） | 建计算类能力者 |
 | [legacy/](legacy/README.md) | 历史归档（2026-06-22 重写前的旧文档） | 查阅设计沿革 |
 
 建议阅读顺序：首次阅读按 architecture → platform → engineering；仅需修改某一子系统时，直接查阅 engineering 对应章节。

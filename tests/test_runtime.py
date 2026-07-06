@@ -54,7 +54,8 @@ def test_default_registry_unifies_caps_and_workflows():
     reg = build_default_unit_registry()
     # capability = 叶子能力 + 4 个 building-block 编排原语（研究子环/fanout/写作微环/number_check）
     assert {m.name for m in reg.list(UnitKind.CAPABILITY)} == {
-        "metric-query", "geoio", "plotting", "python-exec", "memory", "skills", "compaction",
+        "metric-query", "geoio", "plotting", "python-exec",
+        "memory", "skills", "compaction", "compute",
         "research-loop", "recursive-fanout", "writing-microloop", "number-check"}
     # grounded-writing 现为真 workflow（组合上述原语）；grounded-write 为向后兼容别名
     assert {m.name for m in reg.list(UnitKind.WORKFLOW)} == {
@@ -66,7 +67,7 @@ def test_mountable_excludes_building_blocks():
     reg = build_default_unit_registry()
     assert {m.name for m in reg.mountable()} == {
         "grounded-writing", "metric-query", "geoio", "plotting", "python-exec",
-        "memory", "skills", "compaction"}
+        "memory", "skills", "compaction", "compute"}
     # building-block 原语注册在案（可被组合）但 agent_facing=False
     assert reg.get("writing-microloop").manifest.agent_facing is False
     assert reg.get("number-check").manifest.agent_facing is False

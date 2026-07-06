@@ -751,6 +751,34 @@ def make_compaction_tools(  # noqa: ANN001
     return [compact, read_progress]
 
 
+def make_compute_tools(  # noqa: ANN001
+    skills_root, workspace, model_spec, closers, *, full_body=True, mounts=None
+):
+    """compute capability：**受控计算沙箱**（数据计算骨架 B1；权限围栏第3道）。见 infra/compute.py。
+
+    区别于 python-exec：沙箱 env 已擦净——计算代码**读不到 DSN/密钥、不能凭凭据外传**；只读
+    compute/inputs、只写 compute/outputs，产溯源清单 compute/manifest.json（计算 grounding）。
+    """
+    from agentic_studio.infra.compute import ComputeSandbox
+
+    sb = ComputeSandbox(workspace)
+
+    @tool
+    def run_compute(code: str) -> str:
+        """在**受控计算沙箱**里跑纯计算代码（cwd=compute/；读 inputs/、写 outputs/，相对路径）。
+        沙箱 env 已擦净——读不到任何 DSN/密钥、不能凭凭据外传（区别于 run_python）。产溯源清单
+        compute/manifest.json（输入/代码/结果 sha256）。用于把已组织好的数据做确定性计算（库容/统计/
+        转换）——数字由代码算、不靠口算。先把输入 write_file 到 compute/inputs/，再在代码里读它。"""
+        r = sb.run(code)
+        tag = "✓" if r["ok"] else "✗"
+        body = f"[{tag} 受控计算]\n--- stdout ---\n{r['stdout'] or '(空)'}"
+        if not r["ok"]:
+            body += f"\n--- stderr ---\n{r['stderr']}"
+        return body + "\n结果在 compute/outputs/，溯源在 compute/manifest.json（read_file 可查）。"
+
+    return [run_compute]
+
+
 def build_default_unit_registry() -> UnitRegistry:
     """内置功能单位（§7）：capability 带工具工厂；workflow 先 manifest-only（经驱动器调）。
 
@@ -835,6 +863,15 @@ def build_default_unit_registry() -> UnitRegistry:
             tools=["compact", "read_progress"],
         ),
         factory=make_compaction_tools, origin="builtin",
+    )
+    reg.register(
+        UnitManifest(
+            name="compute", kind=UnitKind.CAPABILITY,
+            execution_mode=ExecutionMode.AUTONOMOUS,  # 受控沙箱；env 擦净，比 python-exec 更严
+            description="受控计算沙箱：run_compute 在擦净 env(无DSN/密钥)跑纯计算 + 溯源清单（B1）",
+            tools=["run_compute"],
+        ),
+        factory=make_compute_tools, origin="builtin",
     )
     # grounded-write：向后兼容**别名** workflow（旧名；plugin targets / 轨迹 / 脚本仍引用）→
     # 组合真 workflow grounded-writing（resolve_units 递归到其 driver）。

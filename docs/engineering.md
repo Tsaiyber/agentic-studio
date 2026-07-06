@@ -53,6 +53,7 @@ desktop/                    Tauri 外壳与前端（开发中）
 | `approval.py` | 工具人审闸：`ApprovalGate` 与 `HumanApprovalMiddleware.wrap_tool_call` | 本次新增 |
 | `soft_interrupt.py` | 软中断：`Inbox` 与 `SoftInterruptMiddleware.before_model`（注入点 D） | 本次新增 |
 | `context_offload.py` | **上下文工程中间件**（harness runtime 前沿）：`ToolResultOffload.wrap_tool_call` 把超阈值工具结果**入历史前**全文落 `tool_outputs/`，上下文只留预览 + `read_file` 指针（workspace-as-state 推论；provider 无关、确定性、不丢真值；守 tool_use/tool_result 配对）。与 deepagents 默认 `SummarizationMiddleware` 互补——它管单条结果体量、摘要器管历史整体 | 本次新增 |
+| `compute.py` | **受控计算 sandbox**（数据计算骨架 B1，权限围栏第3道）：`ComputeSandbox.run` 擦净子进程 env（剥离 DSN/密钥，`scrub_env`）+ 限定 `compute/inputs`(读)/`compute/outputs`(写) + 产溯源清单 `manifest.json`（输入/代码/结果 sha256，计算 grounding）。区别于 `python-exec`（能读 .env）。见 [data-compute-skeleton.md](data-compute-skeleton.md) | 本次新增（P0） |
 | `swarm/` | 动态多 agent（见 [multi-agent.md](multi-agent.md)）：registry / runtime / plan / conflict / worktree | 本次新增 |
 | `providers/catalog.py` | 模型目录：model 到 {tier, auth_env, ctx} 的映射，按角色路由 | 本次新增 |
 | `trajectory.py` | 决策轨迹记录器：消费 SessionEvent 聚合落 JSONL（roadmap E1，接入 `DeepAgentsSession.prompt` 旁路） | 本次新增 |
