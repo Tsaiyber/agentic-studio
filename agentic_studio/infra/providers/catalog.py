@@ -23,15 +23,24 @@ class ModelInfo:
     context: int = 0      # 近似上下文窗口
     in_cost: float = 0.0  # $/Mtok（近似，待填）
     out_cost: float = 0.0
+    # —— 最前沿模型配置（llm.resolve_model 据此装配，见 llm.py）——
+    adaptive: bool = False  # True=省 temperature（Opus 4.8/Sonnet 5/Fable 5 传之会 400）
+    #                         + adaptive thinking + output_config.effort（模型自决思考深度）
+    effort: str = ""        # 默认 effort（low/medium/high/xhigh/max）；空=不设。Haiku/旧 Sonnet 无
 
 
 _M = ModelInfo
+# 2026-07 刷新到最前沿：Opus 4.8（1M ctx）/ Sonnet 5 / Haiku 4.5。adaptive 模型走 adaptive thinking
+# + effort（不再传 temperature）；成本为公开 $/Mtok。新模型 = 往 CATALOG 加一行。
 CATALOG: dict[str, ModelInfo] = {
     m.id: m
     for m in (
-        _M("anthropic:claude-opus-4-8", "anthropic", "frontier", "ANTHROPIC_API_KEY", 200_000),
-        _M("anthropic:claude-sonnet-4-6", "anthropic", "mid", "ANTHROPIC_API_KEY", 200_000),
-        _M("anthropic:claude-haiku-4-5-20251001", "anthropic", "cheap", "ANTHROPIC_API_KEY"),
+        _M("anthropic:claude-opus-4-8", "anthropic", "frontier", "ANTHROPIC_API_KEY",
+           1_000_000, 5.0, 25.0, adaptive=True, effort="high"),
+        _M("anthropic:claude-sonnet-5", "anthropic", "mid", "ANTHROPIC_API_KEY",
+           1_000_000, 3.0, 15.0, adaptive=True, effort="medium"),
+        _M("anthropic:claude-haiku-4-5", "anthropic", "cheap", "ANTHROPIC_API_KEY",
+           200_000, 1.0, 5.0),  # Haiku 4.5：不支持 effort/adaptive thinking，仍走 temperature
         _M("openai:gpt-4o", "openai", "mid", "OPENAI_API_KEY", 128_000),
         _M("deepseek:deepseek-reasoner", "deepseek", "mid", "DEEPSEEK_API_KEY", 64_000),
         _M("deepseek:deepseek-chat", "deepseek", "cheap", "DEEPSEEK_API_KEY", 64_000),
