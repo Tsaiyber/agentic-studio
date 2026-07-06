@@ -77,7 +77,11 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
   font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace;
 }
 .statusbar .sb-item { white-space: nowrap; }
-.statusbar .sb-model { color: var(--fg); }
+.statusbar .sb-model {
+  color: var(--fg); background: none; border: none; padding: 0;
+  font: inherit; cursor: pointer;
+}
+.statusbar .sb-model:hover { color: var(--accent); }
 .statusbar .sb-sep { color: var(--line-2); }
 .statusbar .sb-spacer { flex: 1; }
 .statusbar .sb-cost { color: var(--accent); }
@@ -94,6 +98,20 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .sess-stats .ss-err { color: var(--err); }
 .sess-stats .ss-cost { color: var(--accent); }
 .sess-stats .ss-top { margin-left: auto; color: var(--muted); }
+
+/* HITL 权限卡（内联审批，参考 Codex/Claude Code）：中栏顶部浮层，accent 描边示意需处理 */
+.approval-card {
+  position: absolute; top: 8px; left: 8px; right: 8px; z-index: 5;
+  border: 1px solid var(--accent); background: var(--panel); padding: 8px 10px; font-size: 12px;
+}
+.approval-head { font-weight: 700; margin-bottom: 4px; }
+.approval-args {
+  max-height: 120px; overflow: auto; margin: 4px 0; padding: 4px;
+  font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace;
+  border: 1px solid var(--line-2);
+}
+.approval-actions { display: flex; align-items: center; gap: 8px; }
+.approval-hint { margin-left: auto; color: var(--muted); font-size: 10.5px; }
 
 /* ── 通用件 ── */
 .sec { margin-top: 16px; }

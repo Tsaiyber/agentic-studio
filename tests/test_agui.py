@@ -259,6 +259,26 @@ def test_session_digest_endpoint(tmp_path):
     assert client.get("/sessions/nope/digest").json()["steps"] == 0
 
 
+def test_approve_endpoint_wiring(tmp_path):
+    """HITL /approve → 会话审闸 resolve（前端裁决解阻塞工具调用）。"""
+    from fastapi.testclient import TestClient
+    app = _app(tmp_path)
+    calls = {}
+
+    class _Gate:
+        def resolve(self, req_id, ok):
+            calls["req_id"] = req_id
+            calls["ok"] = ok
+            return True
+
+    holder = type("H", (), {"engine": type("E", (), {"approval_gate": _Gate()})()})()
+    app.state.manager.open = lambda sid, **k: holder
+    client = TestClient(app)
+    r = client.post("/sessions/s1/approve", json={"req_id": "appr-1", "decision": "allow"})
+    assert r.json()["resolved"] is True
+    assert calls == {"req_id": "appr-1", "ok": True}
+
+
 def test_models_endpoint(tmp_path):
     """模型目录端点（快速切换下拉用）：id/tier/available。"""
     from fastapi.testclient import TestClient

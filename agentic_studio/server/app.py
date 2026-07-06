@@ -266,6 +266,11 @@ class JudgmentResolve(BaseModel):
     note: str = ""
 
 
+class ApproveDecision(BaseModel):
+    req_id: str
+    decision: str = "deny"  # allow | deny（HITL 权限裁决）
+
+
 class RunSwarm(BaseModel):
     session_id: str
     task: str
@@ -395,6 +400,13 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         return {"id": hit["id"], "status": hit["status"]}
+
+    @app.post("/sessions/{sid}/approve")
+    def approve(sid: str, body: ApproveDecision) -> dict:
+        """HITL 裁决：前端对 approval_request 回 allow/deny → 解阻塞审闸（120s 内有效）。"""
+        h = mgr.open(_safe_sid(sid))
+        ok = h.engine.approval_gate.resolve(body.req_id, body.decision == "allow")
+        return {"resolved": ok}
 
     @app.get("/sessions/{sid}/digest")
     def session_digest(sid: str) -> dict:
@@ -645,6 +657,8 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
                                 content=ev.text, role="tool"))
                     elif ev.type == "usage":   # 回合用量/成本 → CustomEvent（前端状态栏）
                         yield enc.encode(CustomEvent(name="usage", value=ev.data))
+                    elif ev.type == "approval_request":   # HITL：请前端裁决 → CustomEvent
+                        yield enc.encode(CustomEvent(name="approval_request", value=ev.data))
                     elif ev.type == "error":
                         yield enc.encode(RunErrorEvent(message=ev.text or "error"))
                         return

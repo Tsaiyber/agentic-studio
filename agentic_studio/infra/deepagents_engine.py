@@ -8,6 +8,7 @@ create_deep_agent（+ checkpointer 做会话线程持久化）。运行用同步
 from __future__ import annotations
 
 import json
+import os
 import warnings
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
@@ -117,8 +118,10 @@ class DeepAgentsSession:
         self._checkpointer = checkpointer or InMemorySaver()
         # 软中断 inbox：agent 间通信 / 判断队列 / 用户插话在安全点注入（multi-agent.md §2.1）。
         self.inbox = Inbox()
-        # 工具人审闸：常驻中间件，默认透明（gated_tools 空时全放行）；UI 按回合设 approver。
+        # 工具人审闸：常驻中间件，默认透明（gated_tools 空时全放行）；UI 按回合设 approver/emitter。
         self.approval_gate = ApprovalGate()
+        if os.environ.get("AS_APPROVAL"):   # 审批模式（默认 off）：审一切工具，走 /agui HITL 往返
+            self.approval_gate.gated_tools = {"*"}
         # 上下文管理（context engineering，harness runtime 前沿）：
         # - deepagents 默认 SummarizationMiddleware（窗口 0.85 时摘要历史 + tool-args 截断）——保留。
         # - **ToolResultOffload（本项目新增）**：超阈值工具结果**入历史前**全文落 workspace，
@@ -273,6 +276,17 @@ class DeepAgentsSession:
         queue: asyncio.Queue = asyncio.Queue()
         done = object()
 
+        # HITL：审闸命中 gated 工具时经此把 approval_request 推进 SSE 流（前端渲权限卡）。
+        gate = getattr(self, "approval_gate", None)
+
+        def _emit_approval(req_id: str, name: str, args: dict) -> None:
+            loop.call_soon_threadsafe(queue.put_nowait, SessionEvent(
+                type="approval_request",
+                data={"req_id": req_id, "name": name, "args": args}))
+
+        if gate is not None:
+            gate.set_emitter(_emit_approval)
+
         def worker() -> None:
             try:
                 for ev in self.prompt(message):
@@ -283,6 +297,8 @@ class DeepAgentsSession:
                     SessionEvent(type="error", text=f"{type(exc).__name__}: {exc}"),
                 )
             finally:
+                if gate is not None:
+                    gate.set_emitter(None)  # 回合结束清空 emitter（下回合重设）
                 loop.call_soon_threadsafe(queue.put_nowait, done)
 
         threading.Thread(target=worker, daemon=True, name=f"aprompt-{self._sid}").start()

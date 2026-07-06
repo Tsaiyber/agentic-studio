@@ -12,19 +12,21 @@ export function StatusBar({
   running,
   usage,
   sessionCost,
+  onModelClick,
 }: {
   running: boolean;
   usage: Usage | null;
   sessionCost: number;
+  onModelClick?: () => void;
 }) {
   return (
     <footer className="statusbar">
       <span className={`sb-dot ${running ? "on" : ""}`} />
       <span className="sb-item">{running ? "运行中" : "就绪"}</span>
       <span className="sb-sep">·</span>
-      <span className="sb-item sb-model" title="当前会话模型">
-        {usage?.model ?? "—"}
-      </span>
+      <button className="sb-item sb-model" title="点击切换模型" onClick={onModelClick}>
+        {usage?.model ?? "选择模型"}
+      </button>
       <span className="sb-spacer" />
       {usage && (
         <span className="sb-item" title="上一回合 tokens（输入 / 输出）">

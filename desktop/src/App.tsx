@@ -162,7 +162,12 @@ export default function App() {
         {rightOpen && <DataPanel sessionId={active} />}
       </div>
 
-      <StatusBar running={running} usage={usage} sessionCost={sessionCost} />
+      <StatusBar
+        running={running}
+        usage={usage}
+        sessionCost={sessionCost}
+        onModelClick={() => setSettingsOpen(true)}
+      />
 
       <SettingsDrawer
         open={settingsOpen}

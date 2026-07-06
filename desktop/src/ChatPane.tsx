@@ -16,6 +16,12 @@ import {
 const AGENT_ID = "agenticStudio";
 const ENGINE = "http://127.0.0.1:8765";
 
+interface ApprovalReq {
+  req_id: string;
+  name: string;
+  args?: unknown;
+}
+
 export function ChatPane({
   sessionId,
   onRunningChange,
@@ -28,6 +34,19 @@ export function ChatPane({
   // 自管 AG-UI agent，直连 /agui（无 Node runtime）。memo 一次，threadId 随会话切换。
   const agent = useMemo(() => new HttpAgent({ url: `${ENGINE}/agui` }), []);
   const [resOpen, setResOpen] = useState(false);
+  const [approval, setApproval] = useState<ApprovalReq | null>(null); // HITL 待裁决
+
+  // HITL 裁决：对 approval_request 回 allow/deny（120s 内有效；超时后端 auto-deny）。
+  const decide = (decision: "allow" | "deny") => {
+    const req = approval;
+    setApproval(null);
+    if (!req) return;
+    fetch(`${ENGINE}/sessions/${sessionId}/approve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ req_id: req.req_id, decision }),
+    }).catch(() => {});
+  };
 
   // #1 运行态：订阅 agent 的 run 生命周期 → 上报给 App（运行中禁切会话/起新会话）。
   // 同会话内"发送"由 CopilotChat 自管 isRunning 已 gate（运行时发送键变停止键）。
@@ -37,10 +56,12 @@ export function ChatPane({
       onRunStartedEvent: () => onRunningChange?.(true),
       onRunFinishedEvent: () => onRunningChange?.(false),
       onRunFailed: () => onRunningChange?.(false),
-      // 引擎回合末 usage 事件（后端观测/成本闭环）→ 状态栏（参考 Codex/Claude Code）
       onCustomEvent: ({ event }) => {
+        // usage → 状态栏；approval_request → HITL 权限卡（Codex/Claude Code 的内联审批）
         if (event?.name === "usage" && event.value && onUsage) {
           onUsage(event.value as Usage);
+        } else if (event?.name === "approval_request" && event.value) {
+          setApproval(event.value as ApprovalReq);
         }
       },
     });
@@ -87,6 +108,27 @@ export function ChatPane({
       renderToolCalls={renderers}
     >
       <main className="panel center">
+        {approval && (
+          <div className="approval-card">
+            <div className="approval-head">
+              需要批准 · 工具「{approval.name}」
+            </div>
+            {approval.args != null && (
+              <pre className="approval-args">
+                {JSON.stringify(approval.args, null, 2).slice(0, 600)}
+              </pre>
+            )}
+            <div className="approval-actions">
+              <button className="mini" onClick={() => decide("allow")}>
+                ✓ 允许
+              </button>
+              <button className="mini" onClick={() => decide("deny")}>
+                ✕ 拒绝
+              </button>
+              <span className="approval-hint">120s 未决自动拒绝</span>
+            </div>
+          </div>
+        )}
         <CopilotChat agentId={AGENT_ID} threadId={sessionId} input={{ toolsMenu }} />
       </main>
 

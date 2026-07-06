@@ -26,6 +26,7 @@ EventType = Literal[
     "error",
     "permission_request",  # 工具执行前请求人审；UI 回 permission_decision
     "usage",  # 回合末的用量/成本核算：data={model,input,output,cost}（观测/成本闭环，roadmap E2）
+    "approval_request",  # HITL：工具执行前请前端裁决 data={req_id,name,args}；POST /approve 回
 ]
 
 
