@@ -5,6 +5,7 @@ import { type Cmd, CommandPalette } from "./CommandPalette";
 import { DataPanel } from "./DataPanel";
 import { SessionList } from "./SessionList";
 import { SettingsDrawer } from "./SettingsDrawer";
+import { SkillsDrawer } from "./SkillsDrawer";
 import { StatusBar, type Usage } from "./StatusBar";
 import { applyTheme, getTheme, toggleTheme } from "./theme";
 
@@ -14,6 +15,7 @@ export default function App() {
   const [active, setActive] = useState("");
   const [title, setTitle] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [skillsOpen, setSkillsOpen] = useState(false);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -78,6 +80,7 @@ export default function App() {
       { id: "theme", label: "切换 明/暗 主题", run: () => applyTheme(toggleTheme()) },
       { id: "left", label: "开/关 会话栏", run: () => setLeftOpen((v) => !v) },
       { id: "right", label: "开/关 数据面板", run: () => setRightOpen((v) => !v) },
+      { id: "skills", label: "打开技能面板", run: () => setSkillsOpen(true) },
       { id: "settings", label: "打开设置", run: () => setSettingsOpen(true) },
     ],
     [],
@@ -133,6 +136,9 @@ export default function App() {
         >
           ▦
         </button>
+        <button className="mini" onClick={() => setSkillsOpen(true)} title="技能面板">
+          ⚡
+        </button>
         <button className="mini" onClick={() => setPaletteOpen(true)} title="命令面板 (⌘K)">
           ⌘K
         </button>
@@ -163,6 +169,8 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         sessionId={active}
       />
+
+      <SkillsDrawer open={skillsOpen} onClose={() => setSkillsOpen(false)} sessionId={active} />
 
       <CommandPalette
         open={paletteOpen}

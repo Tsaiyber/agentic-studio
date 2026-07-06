@@ -259,6 +259,29 @@ def test_session_digest_endpoint(tmp_path):
     assert client.get("/sessions/nope/digest").json()["steps"] == 0
 
 
+def test_session_skills_list_and_delete(tmp_path):
+    """技能面板：列内置能力/工作流 + 会话自造 skill；删会话 skill（内置不受影响）。"""
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+    app = _app(tmp_path)
+    # 会话自造 skill
+    sdir = Path(app.state.manager.workspace_for("s1")) / "skills" / "周报流程"
+    sdir.mkdir(parents=True)
+    (sdir / "SKILL.md").write_text(
+        "---\nname: 周报流程\ndescription: 按模板出周报\nkind: skill\n---\n步骤", encoding="utf-8")
+    client = TestClient(app)
+    d = client.get("/sessions/s1/skills").json()
+    assert any(u["name"] == "grounded-writing" for u in d["builtin"])   # 内置工作流在列
+    assert not any(u["name"] == "writing-microloop" for u in d["builtin"])  # building-block 不列
+    assert d["session"] == [{"name": "周报流程", "description": "按模板出周报"}]
+    # 删会话 skill
+    assert client.delete("/sessions/s1/skills/周报流程").json()["deleted"] == "周报流程"
+    assert client.get("/sessions/s1/skills").json()["session"] == []
+    # 删不存在 → 404
+    assert client.delete("/sessions/s1/skills/nope").status_code == 404
+
+
 def test_mcp_add_list_remove(tmp_path):
     """MCP 端点接线：增（同名覆盖）/列/删；faked set_mcp 不真 spawn。"""
     from fastapi.testclient import TestClient

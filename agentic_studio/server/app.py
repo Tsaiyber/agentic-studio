@@ -393,6 +393,43 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
 
         return digest_from_workspace(mgr.workspace_for(_safe_sid(sid))).model_dump()
 
+    @app.get("/sessions/{sid}/skills")
+    def session_skills(sid: str) -> dict:
+        """技能面板数据：内置能力/工作流/plugin + 本会话自造/加载的 skill（workspace/skills）。"""
+        from agentic_studio.core.unit import UnitKind
+        from agentic_studio.workflows.chat_runtime import build_unit_registry
+
+        reg = build_unit_registry(skills_root)
+        builtin = [
+            {"name": m.name, "kind": m.kind.value, "description": m.description}
+            for k in (UnitKind.CAPABILITY, UnitKind.WORKFLOW, UnitKind.PLUGIN)
+            for m in reg.list(k)
+            if k is not UnitKind.CAPABILITY or m.agent_facing  # building-block 原语不列
+        ]
+        session: list[dict] = []
+        sdir = Path(mgr.workspace_for(_safe_sid(sid))) / "skills"
+        if sdir.is_dir():
+            for d in sorted(p for p in sdir.iterdir() if (p / "SKILL.md").is_file()):
+                desc = ""
+                for ln in (d / "SKILL.md").read_text(encoding="utf-8").splitlines():
+                    if ln.startswith("description:"):
+                        desc = ln.split(":", 1)[1].strip()
+                        break
+                session.append({"name": d.name, "description": desc})
+        return {"builtin": builtin, "session": session}
+
+    @app.delete("/sessions/{sid}/skills/{name}")
+    def delete_session_skill(sid: str, name: str) -> dict:
+        """删除一个**会话**自造/加载的 skill（内置不可删；路径受限于 workspace/skills）。"""
+        import shutil
+
+        base = (Path(mgr.workspace_for(_safe_sid(sid))) / "skills").resolve()
+        d = (base / name).resolve()
+        if not (d.is_relative_to(base) and d.is_dir()):
+            raise HTTPException(status_code=404, detail=f"无此会话技能：{name}")
+        shutil.rmtree(d, ignore_errors=True)
+        return {"deleted": name}
+
     @app.get("/sessions/{sid}/resources")
     def list_resources(sid: str) -> dict:
         """该会话已挂资源：挂载点 + DB alias（口令脱敏）+ corpus。"""
