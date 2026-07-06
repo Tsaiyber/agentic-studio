@@ -64,7 +64,10 @@ research-loop  provider    ComputeSandbox  纯计算   writing-microloop
 
 - **P0（本次）**：`ComputeSandbox`（env 擦净 + 限定目录 + 溯源清单）+ `compute` 能力（`run_compute` 工具）+ 单测
   （含**断言密钥 env 不可见**）。这是最distinctive、安全相关、可测的核心。
-- **P1**：数据计算骨架编排（五阶段，复用 building-block）+ 首个领域 plugin（水库库容）+ e2e。
-- **P2**：`compute` grounding 与写作骨架的 number_check 打通（输出数字对齐计算清单）。
+- **P1（最小已落地）**：`workflows/data_compute.py::run_compute_brief` —— 组织数据→受控计算→
+  **确定性** grounded 输出（结果/溯源装配成 manuscript.md，数字全来自 `compute/outputs`、不经 LLM），
+  端到端单测（含失败态）。仍待：了解数据阶段接 research-loop、LLM 组织输出接 writing-microloop、
+  首个领域 plugin（水库库容）+ 注册为 scripted workflow + CLI 入口。
+- **P2**：`compute` grounding 与写作骨架 number_check 打通（输出数字对齐计算清单）。
 
-本次交付 P0。
+本次交付 P0 + P1 最小骨架。
