@@ -58,6 +58,9 @@ class BurdenProxy(BaseModel):
     turns: int = 0
     tool_calls: int = 0
     tool_errors: int = 0
+    input_tokens: int = 0              # 过程成本（若 trajectory 带 usage，观测/成本闭环 E2）
+    output_tokens: int = 0
+    cost: float = 0.0                  # 估算美元（catalog $/Mtok）
 
 
 class RunMetrics(BaseModel):
@@ -128,6 +131,52 @@ def _process_from_trajectory(steps: list[dict]) -> tuple[int, int, int]:
     return turns, tool_calls, tool_errors
 
 
+def usage_from_trajectory(steps: list[dict]) -> tuple[int, int, float]:
+    """从 trajectory steps 的 usage 汇总 (input_tokens, output_tokens, cost)。"""
+    ti = to = 0
+    cost = 0.0
+    for s in steps:
+        u = s.get("usage") or {}
+        ti += int(u.get("input") or 0)
+        to += int(u.get("output") or 0)
+        cost += float(u.get("cost") or 0.0)
+    return ti, to, round(cost, 6)
+
+
+class TrajectoryDigest(BaseModel):
+    """一个会话轨迹的可读摘要（观测/学习信号，**消费 E1**；不依赖 brief_state，任意会话皆可）。"""
+
+    steps: int = 0
+    turns: int = 0
+    tool_calls: int = 0
+    tool_errors: int = 0
+    error_rate: float = 0.0                              # tool_errors / tool_calls
+    tool_freq: dict[str, int] = Field(default_factory=dict)  # 工具使用频次（降序）
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost: float = 0.0                                    # 估算美元
+    errors: list[str] = Field(default_factory=list)      # 回合级错误消息
+
+
+def trajectory_digest(steps: list[dict]) -> TrajectoryDigest:
+    """把一个会话的 trajectory steps 聚成可读摘要（把 E1 从"只录"变"被消费"）。"""
+    turns, tool_calls, tool_errors = _process_from_trajectory(steps)
+    ti, to, cost = usage_from_trajectory(steps)
+    freq: dict[str, int] = {}
+    errs: list[str] = []
+    for s in steps:
+        for t in s.get("tools", []) or []:
+            freq[t.get("name", "")] = freq.get(t.get("name", ""), 0) + 1
+        if s.get("error"):
+            errs.append(str(s["error"]))
+    return TrajectoryDigest(
+        steps=len(steps), turns=turns, tool_calls=tool_calls, tool_errors=tool_errors,
+        error_rate=round(tool_errors / tool_calls, 3) if tool_calls else 0.0,
+        tool_freq=dict(sorted(freq.items(), key=lambda kv: -kv[1])),
+        input_tokens=ti, output_tokens=to, cost=cost, errors=errs,
+    )
+
+
 def metrics_from_artifacts(
     brief_state: dict,
     judgments: list[dict],
@@ -143,6 +192,7 @@ def metrics_from_artifacts(
         burden.turns, burden.tool_calls, burden.tool_errors = _process_from_trajectory(
             trajectory
         )
+        burden.input_tokens, burden.output_tokens, burden.cost = usage_from_trajectory(trajectory)
     model = (brief_state.get("run") or {}).get("model", "")
     return RunMetrics(
         label=label or (brief_state.get("label") or ""),
@@ -173,3 +223,13 @@ def metrics_from_workspace(workspace: str, *, label: str = "") -> RunMetrics:
         ]
     eff_label = label or (brief_state.get("label") or "") or ws.name
     return metrics_from_artifacts(brief_state, judgments, trajectory, label=eff_label)
+
+
+def digest_from_workspace(workspace: str) -> TrajectoryDigest:
+    """从工作区读 trajectory.jsonl → 会话观测摘要（成本/工具/错误）。无轨迹 → 空摘要。"""
+    tj = Path(workspace) / "trajectory.jsonl"
+    steps = (
+        [json.loads(ln) for ln in tj.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        if tj.is_file() else []
+    )
+    return trajectory_digest(steps)

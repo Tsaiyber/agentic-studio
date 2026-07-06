@@ -48,6 +48,8 @@ class TrajectoryRecorder:
                 tc.is_error = ev.is_error
         elif t == "permission_request" and self._cur is not None:
             self._cur.permission = dict(ev.data)
+        elif t == "usage" and self._cur is not None:
+            self._cur.usage = dict(ev.data)  # 回合用量/成本（观测/成本闭环，E2）
         elif t == "error":
             if self._cur is None:
                 self._cur = TrajectoryStep(index=self._next(), role="assistant")

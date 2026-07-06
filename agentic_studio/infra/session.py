@@ -25,6 +25,7 @@ EventType = Literal[
     "agent_end",
     "error",
     "permission_request",  # 工具执行前请求人审；UI 回 permission_decision
+    "usage",  # 回合末的用量/成本核算：data={model,input,output,cost}（观测/成本闭环，roadmap E2）
 ]
 
 

@@ -83,6 +83,7 @@ class DeepAgentsSession:
         record_trajectory: bool = True,
     ) -> None:
         self._sid = session_id
+        self._model_spec = model  # 供回合末用量→成本核算（observability，E2）
         Path(workspace_root).mkdir(parents=True, exist_ok=True)
         self._root = workspace_root
         self._db_registry = db_registry or []
@@ -186,6 +187,7 @@ class DeepAgentsSession:
         started_tools: set[str] = set()
         args_buf: dict = {}     # 累积 tool args，按 index 键（续传分片无 id/name）
         id_to_key: dict = {}    # 真 tool_call_id → 累积键（首片带 id 时登记）
+        usage_in = usage_out = 0  # 回合内跨模型调用累计用量（观测/成本闭环，E2）
         # 兜底：万一其它 backend 方法（grep_raw/glob_info）也触发弃用告警，统一压住。
         # 主因 ls_info 已由 StudioBackend 用新名 ls 根治。
         warnings.simplefilter("ignore")
@@ -235,12 +237,26 @@ class DeepAgentsSession:
                             is_error=getattr(msg, "status", "") == "error",
                             data={"args": parsed} if isinstance(parsed, dict) else {},
                         ))
-                # "updates" 模式暂不展开；保留以便将来取 subagent/中断事件
+                # "updates" 模式：取每个节点产出的**完整** AIMessage 的 usage_metadata 累计
+                # （langchain 已把流式聚合成最终消息，用量准确；跨回合内多次模型调用求和）。
+                elif stream_mode == "updates" and isinstance(chunk, dict):
+                    for upd in chunk.values():
+                        for m in (upd.get("messages") if isinstance(upd, dict) else None) or []:
+                            um = getattr(m, "usage_metadata", None)
+                            if isinstance(um, dict):
+                                usage_in += int(um.get("input_tokens") or 0)
+                                usage_out += int(um.get("output_tokens") or 0)
         except Exception as exc:  # noqa: BLE001 —— 顶层把异常转成 error 事件，不吞
             yield emit(SessionEvent(type="error", text=f"{type(exc).__name__}: {exc}"))
             if rec is not None:
                 rec.end_turn()
             return
+        if usage_in or usage_out:  # 回合末用量→成本核算（观测/成本闭环，E2）
+            from agentic_studio.infra.providers import catalog
+            yield emit(SessionEvent(type="usage", data={
+                "model": self._model_spec, "input": usage_in, "output": usage_out,
+                "cost": catalog.estimate_cost(self._model_spec, usage_in, usage_out),
+            }))
         yield emit(SessionEvent(type="agent_end"))
 
     async def aprompt(self, message: str) -> Any:

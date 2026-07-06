@@ -29,6 +29,7 @@ class TrajectoryStep(BaseModel):
     tools: list[ToolCall] = Field(default_factory=list)
     permission: dict | None = None                       # 人审请求/决定（高价值监督信号）
     error: str | None = None
+    usage: dict | None = None            # 回合用量/成本 {model,input,output,cost}（E2）
 
 
 class TrajectoryRecord(BaseModel):

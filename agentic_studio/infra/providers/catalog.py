@@ -41,9 +41,9 @@ CATALOG: dict[str, ModelInfo] = {
            1_000_000, 3.0, 15.0, adaptive=True, effort="medium"),
         _M("anthropic:claude-haiku-4-5", "anthropic", "cheap", "ANTHROPIC_API_KEY",
            200_000, 1.0, 5.0),  # Haiku 4.5：不支持 effort/adaptive thinking，仍走 temperature
-        _M("openai:gpt-4o", "openai", "mid", "OPENAI_API_KEY", 128_000),
-        _M("deepseek:deepseek-reasoner", "deepseek", "mid", "DEEPSEEK_API_KEY", 64_000),
-        _M("deepseek:deepseek-chat", "deepseek", "cheap", "DEEPSEEK_API_KEY", 64_000),
+        _M("openai:gpt-4o", "openai", "mid", "OPENAI_API_KEY", 128_000, 2.5, 10.0),
+        _M("deepseek:deepseek-reasoner", "deepseek", "mid", "DEEPSEEK_API_KEY", 64_000, 0.55, 2.19),
+        _M("deepseek:deepseek-chat", "deepseek", "cheap", "DEEPSEEK_API_KEY", 64_000, 0.27, 1.10),
     )
 }
 
@@ -53,6 +53,14 @@ ROLE_TIER = {"coordinator": "frontier", "worker": "mid", "leaf": "cheap"}
 
 def get(model_id: str) -> ModelInfo | None:
     return CATALOG.get(model_id)
+
+
+def estimate_cost(model_id: str, in_tokens: int, out_tokens: int) -> float | None:
+    """按目录 $/Mtok 估算一次调用/回合的成本（美元，近似）。无成本数据或未知模型 → None。"""
+    m = CATALOG.get(model_id)
+    if m is None or (m.in_cost == 0.0 and m.out_cost == 0.0):
+        return None
+    return round(in_tokens / 1e6 * m.in_cost + out_tokens / 1e6 * m.out_cost, 6)
 
 
 def list_models(*, tier: str | None = None, provider: str | None = None) -> list[ModelInfo]:

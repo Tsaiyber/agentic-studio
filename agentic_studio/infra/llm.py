@@ -46,7 +46,7 @@ def _build_anthropic(name: str, *, temperature: float, effort: str | None,
     from langchain.chat_models import init_chat_model
 
     adaptive, default_effort = _anthropic_is_adaptive(spec, name)
-    kwargs: dict[str, Any] = {}
+    kwargs: dict[str, Any] = {"stream_usage": True}  # 流式回合末带 usage（观测/成本闭环，E2）
     if adaptive:
         # 省 temperature（否则 400）；adaptive thinking + effort；给足 max_tokens。
         # langchain-anthropic 1.4+ 原生支持 output_config 字段（effort 直传，非 model_kwargs）。
@@ -84,6 +84,7 @@ def resolve_model(
             base_url=os.environ.get("DEEPSEEK_BASE_URL", DEEPSEEK_DEFAULT_BASE),
             api_key=os.environ.get("DEEPSEEK_API_KEY"),
             temperature=temperature,
+            stream_usage=True,  # 流式回合末带 usage_metadata（观测/成本闭环，E2）
         )
 
     if provider == "anthropic":
