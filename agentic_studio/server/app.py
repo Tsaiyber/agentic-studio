@@ -386,6 +386,13 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
             raise HTTPException(status_code=400, detail=str(e)) from e
         return {"id": hit["id"], "status": hit["status"]}
 
+    @app.get("/sessions/{sid}/digest")
+    def session_digest(sid: str) -> dict:
+        """会话观测摘要（回合/工具/错误率/token/成本）——消费 trajectory.jsonl（E1→E2）。"""
+        from agentic_studio.eval.metrics import digest_from_workspace
+
+        return digest_from_workspace(mgr.workspace_for(_safe_sid(sid))).model_dump()
+
     @app.get("/sessions/{sid}/resources")
     def list_resources(sid: str) -> dict:
         """该会话已挂资源：挂载点 + DB alias（口令脱敏）+ corpus。"""

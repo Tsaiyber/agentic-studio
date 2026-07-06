@@ -84,6 +84,17 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .statusbar .sb-dot { width: 7px; height: 7px; border: 1px solid var(--line-2); flex: 0 0 auto; }
 .statusbar .sb-dot.on { border-color: var(--accent); background: var(--accent); }
 
+/* 会话观测概览（数据面板顶部）：回合·工具·错误率·tokens·成本（消费 trajectory digest） */
+.sess-stats {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  padding: 5px 7px; margin-bottom: 8px; border: 1px solid var(--line-2);
+  font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace;
+}
+.sess-stats .ss-sep { color: var(--line-2); }
+.sess-stats .ss-err { color: var(--err); }
+.sess-stats .ss-cost { color: var(--accent); }
+.sess-stats .ss-top { margin-left: auto; color: var(--muted); }
+
 /* ── 通用件 ── */
 .sec { margin-top: 16px; }
 .sec-h {

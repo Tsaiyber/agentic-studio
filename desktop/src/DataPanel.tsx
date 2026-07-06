@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 
 import { ChartFromFile } from "./ChartFromFile";
 import { JudgmentQueue } from "./JudgmentQueue";
+import { SessionStats } from "./SessionStats";
 
 // #5 懒加载 plotly（用到图才下载，缩小初始包）
 const PlotView = lazy(() => import("./PlotView").then((m) => ({ default: m.PlotView })));
@@ -137,6 +138,7 @@ export function DataPanel({ sessionId }: { sessionId: string }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [missing, setMissing] = useState(false);
   const [opened, setOpened] = useState<Opened | null>(null); // 点卡放大 → 全窗 overlay
+  const [reloadKey, setReloadKey] = useState(0); // ⟳ 刷新会话观测概览
 
   const loadDir = useCallback(
     (path: string) => {
@@ -203,10 +205,18 @@ export function DataPanel({ sessionId }: { sessionId: string }) {
 
   return (
     <aside className="panel right">
+      <SessionStats sessionId={sessionId} reloadKey={reloadKey} />
       <JudgmentQueue sessionId={sessionId} />
       <div className="sec-h" style={{ marginTop: 0 }}>
         数据 · 产物
-        <button className="mini" onClick={() => loadDir(cwd)} title="刷新">
+        <button
+          className="mini"
+          onClick={() => {
+            loadDir(cwd);
+            setReloadKey((k) => k + 1);
+          }}
+          title="刷新"
+        >
           ⟳
         </button>
       </div>

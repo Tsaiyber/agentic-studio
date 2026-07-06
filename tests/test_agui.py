@@ -234,6 +234,31 @@ def test_resolve_judgment_endpoint(tmp_path):
     assert bad.status_code == 400
 
 
+def test_session_digest_endpoint(tmp_path):
+    """会话观测摘要端点：消费 trajectory.jsonl → 回合/工具/成本（观测/学习闭环上 UI）。"""
+    import json
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+    app = _app(tmp_path)
+    ws = Path(app.state.manager.workspace_for("s1"))
+    ws.mkdir(parents=True, exist_ok=True)
+    steps = [
+        {"index": 0, "role": "user", "text": "x"},
+        {"index": 1, "role": "assistant",
+         "tools": [{"name": "run_sql", "is_error": False}],
+         "usage": {"input": 100, "output": 50, "cost": 0.0001}},
+    ]
+    (ws / "trajectory.jsonl").write_text(
+        "\n".join(json.dumps(s) for s in steps), encoding="utf-8")
+    client = TestClient(app)
+    d = client.get("/sessions/s1/digest").json()
+    assert d["turns"] == 1 and d["tool_calls"] == 1 and d["cost"] == round(0.0001, 6)
+    assert d["input_tokens"] == 100 and d["tool_freq"] == {"run_sql": 1}
+    # 无轨迹会话 → 空 digest（不炸）
+    assert client.get("/sessions/nope/digest").json()["steps"] == 0
+
+
 def test_mcp_add_list_remove(tmp_path):
     """MCP 端点接线：增（同名覆盖）/列/删；faked set_mcp 不真 spawn。"""
     from fastapi.testclient import TestClient
