@@ -245,6 +245,10 @@ class MountResource(BaseModel):
     name: str | None = None
 
 
+class PickRequest(BaseModel):
+    kind: str = "folder"  # "folder" | "file"
+
+
 class SessionConfig(BaseModel):
     capabilities: list[str] | None = None
     model: str | None = None
@@ -474,6 +478,40 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
         mgr.reconfigure(s, **delta)
         return list_resources(s)
 
+    @app.post("/pick")
+    def pick_path(body: PickRequest) -> dict:
+        """本机原生文件/文件夹选择框（引擎在用户机上）→ 返回绝对路径，前端据此挂载。
+
+        取代"手输路径"：点「+」的文件夹/文件 → 弹系统选择框。仅 Windows；其它平台返回 null。
+        """
+        import subprocess
+        import sys
+
+        if sys.platform != "win32":
+            return {"path": None}
+        if body.kind == "file":
+            dlg = (
+                "$f=New-Object System.Windows.Forms.OpenFileDialog;"
+                "if($f.ShowDialog() -eq 'OK'){[Console]::Out.Write($f.FileName)}"
+            )
+        else:
+            dlg = (
+                "$f=New-Object System.Windows.Forms.FolderBrowserDialog;"
+                "if($f.ShowDialog() -eq 'OK'){[Console]::Out.Write($f.SelectedPath)}"
+            )
+        ps = "Add-Type -AssemblyName System.Windows.Forms;" + dlg
+        try:
+            out = subprocess.run(
+                ["powershell", "-NoProfile", "-STA", "-Command", ps],
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+            path = (out.stdout or "").strip()
+            return {"path": path or None}
+        except Exception:  # noqa: BLE001 —— 取消/超时/无 GUI 都视作未选
+            return {"path": None}
+
     @app.delete("/sessions/{sid}/resources")
     def unmount_resource_ep(sid: str, prefix: str) -> dict:
         """卸载：/loaded/* 挂载点 → remove_mounts；/db/<alias> 或裸 alias → remove_db。"""
@@ -630,6 +668,7 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
                 mid = f"{inp.run_id}-m"
                 # 引擎 tool_call_id → agui id 映射：多工具时 tool_end 的 args 才不会错挂
                 id_map: dict[str, str] = {}
+                streamed: set[str] = set()  # 已流式发过 args 的 tool_call_id → tool_end 不再补发（防重复累加坏 JSON）
                 n = 0
                 last = ""
                 async for ev in holder.engine.aprompt(text):
@@ -644,10 +683,14 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
                         last = aid
                         yield enc.encode(ToolCallStartEvent(
                             tool_call_id=aid, tool_call_name=ev.tool_name or "tool"))
+                    elif ev.type == "tool_args":   # 流式 args 增量 → 前端实时显示工具目标
+                        aid = id_map.get(ev.tool_call_id) or last or f"{inp.run_id}-tc0"
+                        streamed.add(ev.tool_call_id)
+                        yield enc.encode(ToolCallArgsEvent(tool_call_id=aid, delta=ev.text))
                     elif ev.type == "tool_end":
                         aid = id_map.get(ev.tool_call_id) or last or f"{inp.run_id}-tc0"
                         args = (ev.data or {}).get("args")
-                        if args:   # 完整 args → 供前端生成式渲染（如 plot 内联出图）
+                        if args and ev.tool_call_id not in streamed:  # 没流过才补发（避免重复累加坏 JSON）
                             yield enc.encode(ToolCallArgsEvent(
                                 tool_call_id=aid, delta=json.dumps(args, ensure_ascii=False)))
                         yield enc.encode(ToolCallEndEvent(tool_call_id=aid))

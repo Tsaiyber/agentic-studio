@@ -21,6 +21,7 @@ EventType = Literal[
     "turn_start",
     "text_delta",
     "tool_start",
+    "tool_args",  # 工具调用参数的流式增量（tool_start 后即发）→ 前端实时显示工具目标
     "tool_end",
     "agent_end",
     "error",

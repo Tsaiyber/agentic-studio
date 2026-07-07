@@ -1,10 +1,17 @@
+import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { Kbd } from "@astryxdesign/core/Kbd";
+import { HStack } from "@astryxdesign/core/Layout";
+import { List, ListItem } from "@astryxdesign/core/List";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { ChartFromFile } from "./ChartFromFile";
-import { JudgmentQueue } from "./JudgmentQueue";
-import { SessionStats } from "./SessionStats";
+import * as Ic from "./icons";
 
 // #5 懒加载 plotly（用到图才下载，缩小初始包）
 const PlotView = lazy(() => import("./PlotView").then((m) => ({ default: m.PlotView })));
@@ -133,12 +140,25 @@ function Viewer({ kind, body, name, sessionId }: Opened & { sessionId: string })
   return <pre>{body}</pre>;
 }
 
+// 简单地址规整：无 scheme 补 https://
+const normUrl = (s: string): string => {
+  const t = s.trim();
+  if (!t) return "";
+  if (/^(https?:|data:|about:)/i.test(t)) return t;
+  return `https://${t}`;
+};
+
+type Tool = null | "files" | "browser" | "terminal";
+
 export function DataPanel({ sessionId }: { sessionId: string }) {
+  const [tool, setTool] = useState<Tool>(null); // null = 启动器（参考 Codex 右栏）
   const [cwd, setCwd] = useState("");
   const [entries, setEntries] = useState<Entry[]>([]);
   const [missing, setMissing] = useState(false);
-  const [opened, setOpened] = useState<Opened | null>(null); // 点卡放大 → 全窗 overlay
-  const [reloadKey, setReloadKey] = useState(0); // ⟳ 刷新会话观测概览
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const [addr, setAddr] = useState("");
+  const [url, setUrl] = useState("");
+  const [full, setFull] = useState(false); // 放大全屏 canvas
 
   const loadDir = useCallback(
     (path: string) => {
@@ -159,25 +179,30 @@ export function DataPanel({ sessionId }: { sessionId: string }) {
     [sessionId],
   );
 
+  // 切会话：回启动器、清查看器、重载根目录
   useEffect(() => {
     setOpened(null);
+    setFull(false);
+    setCwd("");
     loadDir("");
   }, [loadDir]);
 
-  // Esc 关 overlay
+  // Esc：先退全屏 canvas，再关查看器
   useEffect(() => {
-    if (!opened) return;
+    if (!opened && !full) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpened(null);
+      if (e.key !== "Escape") return;
+      if (full) setFull(false);
+      else setOpened(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [opened]);
+  }, [opened, full]);
 
   const openEntry = (e: Entry) => {
-    const full = cwd ? `${cwd}/${e.name}` : e.name;
+    const path = cwd ? `${cwd}/${e.name}` : e.name;
     if (e.dir) {
-      loadDir(full);
+      loadDir(path);
       return;
     }
     const kind = kindOf(e.name);
@@ -185,11 +210,11 @@ export function DataPanel({ sessionId }: { sessionId: string }) {
       setOpened({
         name: e.name,
         kind,
-        body: `${ENGINE}/sessions/${sessionId}/raw?path=${encodeURIComponent(full)}`,
+        body: `${ENGINE}/sessions/${sessionId}/raw?path=${encodeURIComponent(path)}`,
       });
       return;
     }
-    fetch(`${ENGINE}/sessions/${sessionId}/files?path=${encodeURIComponent(full)}`)
+    fetch(`${ENGINE}/sessions/${sessionId}/files?path=${encodeURIComponent(path)}`)
       .then((r) => r.json())
       .then((d: FilesResp) => {
         if (d.type === "text") setOpened({ name: e.name, kind, body: d.text });
@@ -203,64 +228,157 @@ export function DataPanel({ sessionId }: { sessionId: string }) {
     loadDir(p.join("/"));
   };
 
+  const go = () => setUrl(normUrl(addr));
+
+  // 启动器：文件 / 浏览器 / 终端（Codex 右栏空态）
+  const launcher = (
+    <List density="spacious">
+      <ListItem
+        label="文件"
+        description="会话产物 / workspace 文件"
+        startContent={<Icon icon={Ic.Files} />}
+        endContent={<Kbd keys="mod+p" />}
+        onClick={() => setTool("files")}
+      />
+      <ListItem
+        label="浏览器"
+        description="内嵌网页 / 查看 agent 抓取的页面"
+        startContent={<Icon icon={Ic.Globe} />}
+        endContent={<Kbd keys="mod+t" />}
+        onClick={() => setTool("browser")}
+      />
+      <ListItem
+        label="终端"
+        description="（未接入 — 需后端 exec/PTY）"
+        startContent={<Icon icon={Ic.Terminal} />}
+        onClick={() => setTool("terminal")}
+      />
+    </List>
+  );
+
+  const filesList = (
+    <>
+      {cwd && <div className="crumbs">/{cwd}</div>}
+      {missing ? (
+        <EmptyState title="还没有产物" description="发条消息让 agent 写点东西。" />
+      ) : (
+        <List density="compact">
+          {cwd && (
+            <ListItem label=".. 上级" startContent={<Icon icon="chevronLeft" />} onClick={up} />
+          )}
+          {entries.map((e) => (
+            <ListItem
+              key={e.name}
+              label={e.name}
+              description={!e.dir && e.size != null ? `${(e.size / 1024).toFixed(0)} KB` : undefined}
+              startContent={<Text type="code" size="2xs" color="secondary">{iconOf(e)}</Text>}
+              onClick={() => openEntry(e)}
+            />
+          ))}
+        </List>
+      )}
+    </>
+  );
+
+  const browserBody = (fullscreen: boolean) => (
+    <div className="browser">
+      <div className="browser-bar">
+        <TextInput
+          label="网址"
+          isLabelHidden
+          value={addr}
+          onChange={(v) => setAddr(v)}
+          onKeyDown={(e) => e.key === "Enter" && go()}
+          placeholder="输入网址…（agent 抓取的页面也可在此查看）"
+          startIcon={<Icon icon="search" />}
+        />
+        <IconButton label="前往" icon={<Icon icon="chevronRight" />} size="sm" onClick={go} />
+        <IconButton
+          label={fullscreen ? "退出全屏" : "放大全屏"}
+          icon={<Ic.Plus />}
+          size="sm"
+          variant="ghost"
+          onClick={() => setFull(!fullscreen)}
+        />
+      </div>
+      {url ? (
+        <iframe
+          className="browser-frame"
+          src={url}
+          title="browser"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+        />
+      ) : (
+        <div className="dim browser-empty">输入网址浏览（部分站点禁止内嵌）</div>
+      )}
+    </div>
+  );
+
+  const fileViewer = (fullscreen: boolean) =>
+    opened && (
+      <div className={fullscreen ? "canvas-view" : "file-inline"}>
+        <div className="viewer-head">
+          <Text type="label" maxLines={1}>{opened.name}</Text>
+          <IconButton
+            label={fullscreen ? "退出全屏" : "放大全屏"}
+            icon={<Ic.Plus />}
+            size="sm"
+            variant="ghost"
+            onClick={() => setFull(!fullscreen)}
+          />
+        </div>
+        <div className="viewer-body">
+          <Viewer {...opened} sessionId={sessionId} />
+        </div>
+      </div>
+    );
+
+  const toolTitle = tool === "files" ? "文件" : tool === "browser" ? "浏览器" : "终端";
+  // 头部返回：查看文件时先回文件列表，否则回启动器
+  const back = () => {
+    if (tool === "files" && opened) setOpened(null);
+    else setTool(null);
+  };
+
   return (
-    <aside className="panel right">
-      <SessionStats sessionId={sessionId} reloadKey={reloadKey} />
-      <JudgmentQueue sessionId={sessionId} />
-      <div className="sec-h" style={{ marginTop: 0 }}>
-        数据 · 产物
-        <button
-          className="mini"
-          onClick={() => {
-            loadDir(cwd);
-            setReloadKey((k) => k + 1);
-          }}
-          title="刷新"
-        >
-          ⟳
-        </button>
-      </div>
-      <div className="crumbs">
-        /{cwd}
-        {cwd && (
-          <button className="mini" onClick={up}>
-            ↑上级
-          </button>
-        )}
-      </div>
-
-      {missing && <div className="dim">（该会话还没产物——发条消息让它写点东西）</div>}
-
-      <div className="card-grid">
-        {entries.map((e) => (
-          <button
-            key={e.name}
-            className={`card ${e.dir ? "dir" : ""}`}
-            onClick={() => openEntry(e)}
-            title={e.name}
-          >
-            <span className="card-icon">{iconOf(e)}</span>
-            <span className="card-name">{e.name}</span>
-            {!e.dir && e.size != null && (
-              <span className="card-meta">{(e.size / 1024).toFixed(0)}KB</span>
+    <div className="rp-root">
+      {tool === null ? (
+        launcher
+      ) : (
+        <>
+          <HStack gap={1} padding={2}>
+            <IconButton
+              label="返回"
+              icon={<Icon icon="chevronLeft" />}
+              size="sm"
+              variant="ghost"
+              onClick={back}
+            />
+            <Text type="label">{toolTitle}</Text>
+            {tool === "files" && !opened && (
+              <IconButton
+                label="刷新"
+                icon={<Icon icon="arrowsUpDown" />}
+                size="sm"
+                variant="ghost"
+                onClick={() => loadDir(cwd)}
+              />
             )}
-          </button>
-        ))}
-      </div>
+          </HStack>
 
-      {opened && (
-        <div className="viewer-overlay">
-          <div className="viewer-overlay-head">
-            <span className="vo-title">{opened.name}</span>
-            <button className="mini" onClick={() => setOpened(null)} title="关闭 (Esc)">
-              ✕
-            </button>
-          </div>
-          <div className="viewer-overlay-body">
-            <Viewer {...opened} sessionId={sessionId} />
-          </div>
+          {tool === "files" && (opened ? fileViewer(false) : filesList)}
+          {tool === "browser" && browserBody(false)}
+          {tool === "terminal" && (
+            <EmptyState title="终端未接入" description="需要后端 exec / PTY，稍后接。" />
+          )}
+        </>
+      )}
+
+      {full && (
+        <div className="canvas-overlay">
+          {tool === "browser" ? browserBody(true) : fileViewer(true)}
         </div>
       )}
-    </aside>
+    </div>
   );
 }

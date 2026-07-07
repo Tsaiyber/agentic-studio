@@ -190,6 +190,7 @@ class DeepAgentsSession:
         started_tools: set[str] = set()
         args_buf: dict = {}     # 累积 tool args，按 index 键（续传分片无 id/name）
         id_to_key: dict = {}    # 真 tool_call_id → 累积键（首片带 id 时登记）
+        key_to_cid: dict = {}   # 累积键 → 真 tool_call_id（供续传片流式转发 args 时定位）
         usage_in = usage_out = 0  # 回合内跨模型调用累计用量（观测/成本闭环，E2）
         # 兜底：万一其它 backend 方法（grep_raw/glob_info）也触发弃用告警，统一压住。
         # 主因 ls_info 已由 StudioBackend 用新名 ls 根治。
@@ -216,14 +217,21 @@ class DeepAgentsSession:
                         key = idx if idx is not None else (cid or tc.get("name"))
                         if key is None:
                             continue
-                        args_buf[key] = args_buf.get(key, "") + (tc.get("args") or "")
+                        delta_args = tc.get("args") or ""
+                        args_buf[key] = args_buf.get(key, "") + delta_args
                         if cid:
                             id_to_key[cid] = key
+                            key_to_cid[key] = cid
                         name = tc.get("name")
                         if name and cid and cid not in started_tools:
                             started_tools.add(cid)
                             yield emit(SessionEvent(
                                 type="tool_start", tool_name=name, tool_call_id=str(cid)))
+                        # 流式转发 args 增量 → 前端在工具执行期间就看到目标（不必等 tool_end）
+                        rcid = key_to_cid.get(key)
+                        if delta_args and rcid:
+                            yield emit(SessionEvent(
+                                type="tool_args", tool_call_id=str(rcid), text=delta_args))
                     # 工具结果：按 真id→累积键 取回完整 args（供前端生成式渲染，如 plot 内联出图）
                     if kind == "ToolMessage":
                         tcid = getattr(msg, "tool_call_id", "")
