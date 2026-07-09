@@ -24,9 +24,15 @@ from agentic_studio.infra.approval import ApprovalGate, HumanApprovalMiddleware
 from agentic_studio.infra.context_offload import ToolResultOffload
 from agentic_studio.infra.llm import resolve_model
 from agentic_studio.infra.mirage_backend import StudioBackend
+from agentic_studio.infra.prompt_cache import AnthropicPromptCache
 from agentic_studio.infra.resources import DbHandle, mounts_for
 from agentic_studio.infra.session import SessionEvent
-from agentic_studio.infra.soft_interrupt import Inbox, SoftInterruptMiddleware
+from agentic_studio.infra.soft_interrupt import (
+    CancelToken,
+    Inbox,
+    RunCancelled,
+    SoftInterruptMiddleware,
+)
 from agentic_studio.infra.trajectory import TrajectoryRecorder
 
 
@@ -45,6 +51,29 @@ def make_sqlite_checkpointer(workspace_root: str) -> Any:
         str(Path(workspace_root) / ".thread.sqlite"), check_same_thread=False
     )
     return SqliteSaver(conn)
+
+
+def _reasoning_of(msg: Any) -> str:
+    """取一条消息里的**思考**增量（不是回答正文）。provider 两种形态：
+
+    - **Anthropic**（adaptive thinking）：content 是 block 列表，思考在 `{"type":"thinking"}`；
+      `_text_of` 只认 `type=="text"`，故思考天然不会混进 text_delta。
+    - **DeepSeek reasoner 等**：思考在 `additional_kwargs.reasoning_content`。
+    """
+    ak = getattr(msg, "additional_kwargs", None) or {}
+    rc = ak.get("reasoning_content")
+    if isinstance(rc, str) and rc:
+        return rc
+    content = getattr(msg, "content", "")
+    if isinstance(content, list):
+        parts: list[str] = []
+        for blk in content:
+            if isinstance(blk, dict) and blk.get("type") == "thinking":
+                t = blk.get("thinking")
+                if isinstance(t, str) and t:
+                    parts.append(t)
+        return "".join(parts)
+    return ""
 
 
 def _text_of(content: Any) -> str:
@@ -82,6 +111,8 @@ class DeepAgentsSession:
         allow_exec: bool = True,
         closers: Sequence[Callable[[], None]] | None = None,
         record_trajectory: bool = True,
+        max_steps: int = 60,
+        max_cost_usd: float | None = None,
     ) -> None:
         self._sid = session_id
         self._model_spec = model  # 供回合末用量→成本核算（observability，E2）
@@ -118,6 +149,12 @@ class DeepAgentsSession:
         self._checkpointer = checkpointer or InMemorySaver()
         # 软中断 inbox：agent 间通信 / 判断队列 / 用户插话在安全点注入（multi-agent.md §2.1）。
         self.inbox = Inbox()
+        # 取消令牌：停止按钮 / SSE 断流置位，中间件在安全点（点 D / 点 C）抛 RunCancelled。
+        # 没有它，abort 只断流、工作线程仍把整回合跑完（继续烧 token、继续写工作区）。
+        self.cancel_token = CancelToken()
+        # 预算闸（权限围栏 4 的「预算」侧，此前只有 swarm 深度）。
+        self._max_cost_usd = max_cost_usd
+        self._spent_usd = 0.0
         # 工具人审闸：常驻中间件，默认透明（gated_tools 空时全放行）；UI 按回合设 approver/emitter。
         self.approval_gate = ApprovalGate()
         if os.environ.get("AS_APPROVAL"):   # 审批模式（默认 off）：审一切工具，走 /agui HITL 往返
@@ -129,6 +166,8 @@ class DeepAgentsSession:
         #   不丢真值）。与摘要器互补——它管单条结果体量，摘要器管历史整体。
         # 中间件顺序：审闸最外（先决定放不放行）→ 卸载最内（包实际执行、缩短结果）。
         # 软中断只有 before_model，在 wrap 链里透明。勿重复挂 Summarization（同名与默认冲突）。
+        # AnthropicPromptCache 只挂 wrap_model_call（与上面几个 wrap_tool_call 不相干）：
+        # 给 tools+system 稳定前缀打缓存断点；非 Anthropic 透传。
         self._agent = create_deep_agent(
             model=resolve_model(model),
             backend=self._backend,
@@ -137,13 +176,19 @@ class DeepAgentsSession:
             subagents=list(subagents) if subagents else None,
             system_prompt=system_prompt,
             middleware=[
-                SoftInterruptMiddleware(self.inbox),
+                AnthropicPromptCache(),
+                SoftInterruptMiddleware(self.inbox, self.cancel_token),
                 HumanApprovalMiddleware(self.approval_gate),
                 ToolResultOffload(workspace_root),
             ],
             checkpointer=self._checkpointer,
         )
-        self._config: dict[str, Any] = {"configurable": {"thread_id": session_id}}
+        # recursion_limit = 每回合图步数硬顶（防跑飞的 agent 无限自循环）。LangGraph 默认 25，
+        # 对带工具的长任务偏紧；显式设为 max_steps，并让它成为一道可调的闸而非隐式默认。
+        self._config: dict[str, Any] = {
+            "configurable": {"thread_id": session_id},
+            "recursion_limit": max_steps,
+        }
         # 决策轨迹记录（roadmap E1）：落 workspace/trajectory.jsonl，喂证伪实验与未来学习。
         self._recorder = (
             TrajectoryRecorder(str(Path(workspace_root) / "trajectory.jsonl"))
@@ -174,6 +219,15 @@ class DeepAgentsSession:
         """把消息排进本会话 inbox，下次模型调用前注入（软中断，见 infra/soft_interrupt）。"""
         self.inbox.post(text, urgent=urgent, source=source)
 
+    def cancel(self) -> None:
+        """请求停止当前回合。在下一个安全点（模型调用前 / 工具执行前）生效。"""
+        self.cancel_token.cancel()
+
+    @property
+    def spent_usd(self) -> float:
+        """本会话累计成本（预算闸与 UI 用）。"""
+        return self._spent_usd
+
     def prompt(self, message: str) -> Iterator[SessionEvent]:
         rec = self._recorder
         if rec is not None:
@@ -185,6 +239,16 @@ class DeepAgentsSession:
                 rec.consume(ev)
             return ev
 
+        # 预算闸：超额则**拒绝开新回合**（事后记账 → 事前 enforcement）。
+        if self._max_cost_usd is not None and self._spent_usd >= self._max_cost_usd:
+            spent, cap = self._spent_usd, self._max_cost_usd
+            yield emit(SessionEvent(
+                type="error",
+                text=f"会话预算已用尽（已花 ${spent:.4f} / 上限 ${cap:.4f}）",
+            ))
+            return
+
+        self.cancel_token.reset()   # 新回合开始，清掉上一回合遗留的取消标志
         yield emit(SessionEvent(type="turn_start"))
         agent_input = {"messages": [{"role": "user", "content": message}]}
         started_tools: set[str] = set()
@@ -206,6 +270,10 @@ class DeepAgentsSession:
                     # 它已经在下面经 tool_end.text 单独出给前端；这里必须排除 ToolMessage，
                     # 否则同一段工具输出会被误标成"助手说的话"，在 UI 上重复出现两遍。
                     if kind != "ToolMessage":
+                        # 思考先于正文出（模型先想后说）；两者分流，思考不混进 text_delta。
+                        rdelta = _reasoning_of(msg)
+                        if rdelta:
+                            yield emit(SessionEvent(type="reasoning_delta", text=rdelta))
                         delta = _text_of(getattr(msg, "content", ""))
                         if delta:
                             yield emit(SessionEvent(type="text_delta", text=delta))
@@ -257,16 +325,26 @@ class DeepAgentsSession:
                             if isinstance(um, dict):
                                 usage_in += int(um.get("input_tokens") or 0)
                                 usage_out += int(um.get("output_tokens") or 0)
+        except RunCancelled as stop:  # 用户在安全点停止 —— 不是故障，出 cancelled 而非 error
+            yield emit(SessionEvent(type="cancelled", text=str(stop)))
+            if rec is not None:
+                rec.end_turn()
+            return
         except Exception as exc:  # noqa: BLE001 —— 顶层把异常转成 error 事件，不吞
             yield emit(SessionEvent(type="error", text=f"{type(exc).__name__}: {exc}"))
             if rec is not None:
                 rec.end_turn()
             return
+        finally:
+            self.cancel_token.reset()   # 回合收尾必清，避免污染下一回合
         if usage_in or usage_out:  # 回合末用量→成本核算（观测/成本闭环，E2）
             from agentic_studio.infra.providers import catalog
+            cost = catalog.estimate_cost(self._model_spec, usage_in, usage_out)
+            if cost:
+                self._spent_usd += cost
             yield emit(SessionEvent(type="usage", data={
                 "model": self._model_spec, "input": usage_in, "output": usage_out,
-                "cost": catalog.estimate_cost(self._model_spec, usage_in, usage_out),
+                "cost": cost, "spent": self._spent_usd,
             }))
         yield emit(SessionEvent(type="agent_end"))
 
@@ -310,11 +388,21 @@ class DeepAgentsSession:
                 loop.call_soon_threadsafe(queue.put_nowait, done)
 
         threading.Thread(target=worker, daemon=True, name=f"aprompt-{self._sid}").start()
-        while True:
-            ev = await queue.get()
-            if ev is done:
-                return
-            yield ev
+        finished = False
+        try:
+            while True:
+                ev = await queue.get()
+                if ev is done:
+                    finished = True
+                    return
+                yield ev
+        finally:
+            # 消费方提前离场（SSE 断流 / 任务取消 / 客户端 abort）→ 必须通知工作线程停下。
+            # 否则它会把整回合跑完：继续烧 token、继续写工作区，结果还落进 checkpointer。
+            if not finished:
+                stop = getattr(self, "cancel", None)   # stub 借调本方法时可无 cancel
+                if stop is not None:
+                    stop()
 
     def snapshot(self, path: str) -> None:
         # 工作区文件已在 DiskResource(root) 落盘；此处补打包会话线程态（checkpointer）。

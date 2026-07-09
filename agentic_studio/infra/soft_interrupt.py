@@ -11,10 +11,40 @@ tool_result」的配对约束（before_model 永远在工具结果之后、下�
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from typing import Any
 
-from langchain.agents.middleware import AgentMiddleware
+from langchain.agents.middleware import AgentMiddleware, ToolCallRequest
 from langchain_core.messages import HumanMessage
+
+
+class RunCancelled(Exception):
+    """用户取消了本回合。在安全点抛出，由引擎转成 `cancelled` 事件（不是 error）。"""
+
+
+class CancelToken:
+    """线程安全的取消标志（每会话一个）。
+
+    置位方：UI 的停止按钮（`POST /sessions/{sid}/cancel`）或 SSE 断流（消费方关闭）。
+    检查方：中间件在**安全点**检查——注入点 D（每次模型调用前）与点 C（每个工具执行前）。
+    这样取消不会撕裂 tool_use/tool_result 配对，也不必等整回合跑完。
+    """
+
+    def __init__(self) -> None:
+        self._ev = threading.Event()
+
+    def cancel(self) -> None:
+        self._ev.set()
+
+    def reset(self) -> None:
+        self._ev.clear()
+
+    def is_cancelled(self) -> bool:
+        return self._ev.is_set()
+
+    def raise_if_cancelled(self) -> None:
+        if self._ev.is_set():
+            raise RunCancelled("用户已停止本回合")
 
 
 class Inbox:
@@ -45,21 +75,35 @@ def _format(item: dict) -> str:
 
 
 class SoftInterruptMiddleware(AgentMiddleware):
-    """before_model（注入点 D）drain inbox → 合并成一条 user message 追加。
+    """注入 + 取消，共用同两个安全点。
 
-    inbox 为空时返回 None（透明，行为不变）。urgent 的「工具间中止（点 C）」留后续，
-    默认全部走点 D —— 最稳、不违反 tool_use/tool_result 配对。
+    - **注入点 D**（`before_model`：上一轮工具结果已入历史、下次模型调用之前）：drain inbox →
+      合并成一条 user message 追加。inbox 为空时返回 None（透明，行为不变）。
+    - **点 C**（`wrap_tool_call`：每个工具执行之前）：只查取消，不注入——让长工具序列能早停，
+      不必等到下次模型调用。
+
+    取消在这两处抛 `RunCancelled`，因此永远落在 tool_use/tool_result 配对之外，不会撕裂历史。
     """
 
     name = "SoftInterruptMiddleware"
 
-    def __init__(self, inbox: Inbox) -> None:
+    def __init__(self, inbox: Inbox, cancel: CancelToken | None = None) -> None:
         super().__init__()
         self._inbox = inbox
+        self._cancel = cancel
 
     def before_model(self, state: Any, runtime: Any) -> dict[str, Any] | None:
+        if self._cancel is not None:
+            self._cancel.raise_if_cancelled()   # 安全点 D
         items = self._inbox.drain()
         if not items:
             return None
         text = "\n\n".join(_format(i) for i in items)
         return {"messages": [HumanMessage(content=text)]}
+
+    def wrap_tool_call(
+        self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], Any]
+    ) -> Any:
+        if self._cancel is not None:
+            self._cancel.raise_if_cancelled()   # 安全点 C：工具执行前
+        return handler(request)

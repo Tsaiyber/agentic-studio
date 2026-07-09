@@ -143,6 +143,28 @@ def _build_scripted(spec: SessionSpec, registry: UnitRegistry) -> SessionEngine:
     return entry.factory(spec)
 
 
+def _budget_from_env() -> tuple[int, float | None]:
+    """预算闸（权限围栏 4 的「预算」侧，此前只有 swarm 深度）。
+
+    - `AS_MAX_STEPS`（默认 60）：每回合图步数硬顶，防跑飞的 agent 无限自循环。
+      LangGraph 默认 25，对带工具的长任务偏紧，故显式抬到 60 并变成一道可调的闸。
+    - `AS_MAX_COST_USD`（未设 = 不限）：会话累计成本上限，超额拒绝开新回合。
+    坏值不静默吞：回落到默认，不让一个错拼的 env 悄悄把闸拆了。
+    """
+    import os
+
+    try:
+        steps = int(os.environ.get("AS_MAX_STEPS") or 60)
+    except ValueError:
+        steps = 60
+    raw = os.environ.get("AS_MAX_COST_USD")
+    try:
+        cost = float(raw) if raw else None
+    except ValueError:
+        cost = None
+    return steps, cost
+
+
 def _construct(
     *,
     session_id: str,
@@ -164,6 +186,7 @@ def _construct(
     """
     from agentic_studio.infra.deepagents_engine import DeepAgentsSession
 
+    max_steps, max_cost_usd = _budget_from_env()
     return DeepAgentsSession(
         session_id=session_id,
         workspace_root=workspace_root,
@@ -173,6 +196,8 @@ def _construct(
         skills_mounts=skills_mounts or None,
         system_prompt=system_prompt,
         checkpointer=checkpointer,
+        max_steps=max_steps,
+        max_cost_usd=max_cost_usd,
         allow_exec=allow_exec,
         db_registry=db_registry,
         closers=closers,

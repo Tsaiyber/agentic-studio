@@ -12,6 +12,7 @@ import {
   ChatMessageList,
   ChatToolCalls,
 } from "@astryxdesign/core/Chat";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Dialog } from "@astryxdesign/core/Dialog";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
@@ -157,12 +158,29 @@ export function ChatPane({
     };
   }, [sessionId, agent, refreshMounts]);
 
+  // 运行中发消息 = 软中断注入（注入点 D，下次模型调用前并进 messages），不开新回合。
+  // 这是「用户是低频采样控制器」的入口：不必等回合跑完才能纠偏。
   const send = (text: string) => {
     const t = text.trim();
-    if (!t || running) return;
+    if (!t) return;
     agent.addMessage({ id: randomUUID(), role: "user", content: t } as Message);
     setInput("");
+    if (running) {
+      fetch(`${ENGINE}/sessions/${sessionId}/interrupt`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: t }),
+      }).catch(() => {});
+      force();
+      return;
+    }
     agent.runAgent().catch(() => {});
+  };
+
+  // 停止：断流之外**还要**告诉引擎取消，否则工作线程会把整回合跑完（继续烧 token / 写工作区）。
+  const stop = () => {
+    agent.abortRun();
+    fetch(`${ENGINE}/sessions/${sessionId}/cancel`, { method: "POST" }).catch(() => {});
   };
 
   const decide = (decision: "allow" | "deny") => {
@@ -307,6 +325,28 @@ export function ChatPane({
           </ChatMessage>
         );
       }
+      // 模型的思考（Anthropic thinking / DeepSeek reasoning_content）——默认折叠，想看再展开
+      if ((m.role as string) === "reasoning") {
+        const think = typeof m.content === "string" ? m.content : "";
+        if (!think.trim()) return null;
+        return (
+          <ChatMessage key={i} sender="assistant">
+            <ChatMessageBubble variant="ghost">
+              <Collapsible
+                trigger={
+                  <Text type="supporting" size="2xs" color="secondary">
+                    思考{running && i === messages.length - 1 ? "中…" : ""}
+                  </Text>
+                }
+              >
+                <Text type="supporting" size="2xs" color="secondary">
+                  {think}
+                </Text>
+              </Collapsible>
+            </ChatMessageBubble>
+          </ChatMessage>
+        );
+      }
       if (m.role === "assistant") {
         const isLast = i === messages.length - 1;
         const calls = (m as unknown as { toolCalls?: ToolCall[] }).toolCalls;
@@ -348,7 +388,7 @@ export function ChatPane({
               value={input}
               onChange={setInput}
               onSubmit={send}
-              onStop={() => agent.abortRun()}
+              onStop={stop}
               isStopShown={running}
               placeholder="给 agent 发消息…"
               density="spacious"
@@ -381,7 +421,11 @@ export function ChatPane({
                   value={input}
                   onChange={setInput}
                   onSubmit={send}
-                  placeholder="给 agent 发消息…（Enter 发送 · @ 引用已挂资源）"
+                  placeholder={
+                    running
+                      ? "运行中 · Enter 插话（软中断，下一步生效）· ⏹ 停止"
+                      : "给 agent 发消息…（Enter 发送 · @ 引用已挂资源）"
+                  }
                   triggers={[
                     {
                       character: "@",

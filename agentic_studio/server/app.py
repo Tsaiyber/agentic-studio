@@ -91,6 +91,12 @@ class SessionManager:
     def workspace_for(self, sid: str) -> str:
         return str(Path(self.base_dir) / f"write-{sid}")
 
+    def peek(self, sid: str) -> _Engine | None:
+        """取**已打开**的会话（不新建）。停止/插话是对运行中会话的操作，
+        不该为了操作它而装配一个新引擎（那会白建一个还停不到正在跑的那个）。"""
+        with self._guard:
+            return self._open.get(sid)
+
     def _registry_for(self, mcp: list[dict]) -> Any:
         """基础注册表 + 本会话的 MCP 服务器（注册为能力，供 build 解析其工具）。"""
         from agentic_studio.infra.mcp_adapter import register_mcp_stdio
@@ -249,6 +255,11 @@ class PickRequest(BaseModel):
     kind: str = "folder"  # "folder" | "file"
 
 
+class InterruptMessage(BaseModel):
+    text: str
+    urgent: bool = False
+
+
 class SessionConfig(BaseModel):
     capabilities: list[str] | None = None
     model: str | None = None
@@ -396,6 +407,7 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
         确定性文件写（judgment_queue.json 的 status 流转 + 重写 md 视图），不触发 agent/LLM，
         无中断往返/死锁风险，故可安全暴露（区别于 HITL 审批往返）。
         """
+        from agentic_studio.infra.trajectory import TrajectoryRecorder
         from agentic_studio.workflows import grounded_brief as gb
 
         ws = mgr.workspace_for(_safe_sid(sid))
@@ -403,6 +415,14 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
             hit = gb.set_judgment_status(ws, item_id, body.status, body.note)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
+        # 人的裁决是轨迹里最高价值的监督信号之一（边界二的落点）——旁路补记，别丢。
+        # 用独立 recorder 追加：裁决可能发生在没有会话在跑的时候（recorder 会接着已有行号）。
+        try:
+            TrajectoryRecorder(str(Path(ws) / "trajectory.jsonl")).record_judgment(
+                hit["id"], hit["status"], body.note or ""
+            )
+        except OSError:  # 轨迹是旁路观测，写不动不该让裁决失败
+            pass
         return {"id": hit["id"], "status": hit["status"]}
 
     @app.post("/sessions/{sid}/approve")
@@ -477,6 +497,32 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
         delta = prepare_source(body.source, workspace_root=mgr.workspace_for(s), name=body.name)
         mgr.reconfigure(s, **delta)
         return list_resources(s)
+
+    @app.post("/sessions/{sid}/cancel")
+    def cancel_run(sid: str) -> dict:
+        """停止当前回合：置取消令牌，引擎在下一个安全点（模型调用前 / 工具执行前）抛 RunCancelled。
+
+        没打开的会话 = 没有在跑的回合，不新建引擎（peek 而非 open）。
+        """
+        h = mgr.peek(_safe_sid(sid))
+        if h is None:
+            return {"ok": False, "reason": "session not open"}
+        h.engine.cancel()
+        return {"ok": True}
+
+    @app.post("/sessions/{sid}/interrupt")
+    def interrupt_run(sid: str, body: InterruptMessage) -> dict:
+        """把一句话注入**运行中**的会话（软中断注入点 D：下次模型调用前合并进 messages）。
+
+        这是"用户是低频采样控制器"的入口之一——不必等回合跑完才能纠偏。
+        """
+        if not body.text.strip():
+            return {"ok": False, "reason": "empty"}
+        h = mgr.peek(_safe_sid(sid))
+        if h is None:
+            return {"ok": False, "reason": "session not open"}
+        h.engine.post_message(body.text.strip(), urgent=body.urgent, source="user")
+        return {"ok": True}
 
     @app.post("/pick")
     def pick_path(body: PickRequest) -> dict:
@@ -630,7 +676,7 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
     async def agui(body: dict, request: Request) -> Any:
         """AG-UI 协议端点（SSE）：CopilotKit/AG-UI 前端经 `HttpAgent({url})` 连此。
 
-        收 `RunAgentInput`（thread_id=会话 id、messages=对话），取最后一条 user 消息驱动引擎
+        收 `RunAgentInput`（thread_id=会话 id、messages=对话），取最后一条 user 消息驱引擎
         （`aprompt()` 异步桥），把 SessionEvent 映成 AG-UI 事件编码成 SSE 流回。新增并行端点、不动
         现有 `/sessions/{sid}/chat` WS。状态/资源面板(STATE_SNAPSHOT)与 HITL 为 phase 2。
         """
@@ -638,6 +684,7 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
 
         from ag_ui.core import (
             CustomEvent,
+            ReasoningMessageChunkEvent,
             RunAgentInput,
             RunErrorEvent,
             RunFinishedEvent,
@@ -668,13 +715,17 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
                 mid = f"{inp.run_id}-m"
                 # 引擎 tool_call_id → agui id 映射：多工具时 tool_end 的 args 才不会错挂
                 id_map: dict[str, str] = {}
-                streamed: set[str] = set()  # 已流式发过 args 的 tool_call_id → tool_end 不再补发（防重复累加坏 JSON）
+                # 已流式发过 args 的 tool_call_id → tool_end 不再补发（防重复累加坏 JSON）
+                streamed: set[str] = set()
                 n = 0
                 last = ""
                 async for ev in holder.engine.aprompt(text):
                     if ev.type == "text_delta":
                         yield enc.encode(TextMessageChunkEvent(
                             message_id=mid, role="assistant", delta=ev.text))
+                    elif ev.type == "reasoning_delta":   # 思考单独一路（前端可折叠展示）
+                        yield enc.encode(ReasoningMessageChunkEvent(
+                            message_id=f"{mid}-think", delta=ev.text))
                     elif ev.type == "tool_start":
                         n += 1
                         aid = f"{inp.run_id}-tc{n}"
@@ -690,7 +741,7 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
                     elif ev.type == "tool_end":
                         aid = id_map.get(ev.tool_call_id) or last or f"{inp.run_id}-tc0"
                         args = (ev.data or {}).get("args")
-                        if args and ev.tool_call_id not in streamed:  # 没流过才补发（避免重复累加坏 JSON）
+                        if args and ev.tool_call_id not in streamed:  # 没流过才补发（防重复累加）
                             yield enc.encode(ToolCallArgsEvent(
                                 tool_call_id=aid, delta=json.dumps(args, ensure_ascii=False)))
                         yield enc.encode(ToolCallEndEvent(tool_call_id=aid))
@@ -702,6 +753,8 @@ def create_app(*, base_dir: str, skills_root: str, default_model: str) -> FastAP
                         yield enc.encode(CustomEvent(name="usage", value=ev.data))
                     elif ev.type == "approval_request":   # HITL：请前端裁决 → CustomEvent
                         yield enc.encode(CustomEvent(name="approval_request", value=ev.data))
+                    elif ev.type == "cancelled":   # 用户停止 → 干净收尾（不是 error）
+                        break
                     elif ev.type == "error":
                         yield enc.encode(RunErrorEvent(message=ev.text or "error"))
                         return

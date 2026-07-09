@@ -68,6 +68,21 @@
   落点：~~`build_chat_session` 加开关~~。
   依赖：无。状态：**已重新界定（subsumed）**——swarm 工具必须绑 `SwarmRuntime`（spawn 进它），裸会话注入会得到无 runtime 的死工具。故"普通会话用 swarm"经 `SwarmRuntime.open_root` 起会话来提供，入口 = `cli swarm` + `POST /swarm`（C2）。不做裸 flag。
 
+- **C4 运行期控制回路（停止 / 插话 / 预算）**
+  动机：北极星是「稀缺的人类判断操控尽可能大的复杂度」，其前提是人**能随时介入**。审计发现三条断裂：
+  ① 停止是假停——前端 abort 只断 SSE，`aprompt` 的工作线程仍把整回合跑完（继续烧 token、继续写工作区、结果仍落 checkpointer）；
+  ② 软中断（Inbox + 注入点 D）已建且有测，但 **server 无任何端点调 `post_message`**，UI 侧三个用途（agent 间通信 / 判断队列注入 / 用户插话）全部够不着；
+  ③ 权限围栏 4 名为「预算/深度」，实现只有 swarm spawn 深度，chat 会话**无 token/成本/步数上限**。
+  落点：`CancelToken` + `RunCancelled`（`infra/soft_interrupt.py`），`SoftInterruptMiddleware` 在**两个安全点**检查——注入点 D（`before_model`）与点 C（`wrap_tool_call`，工具执行前），故取消永远落在 tool_use/tool_result 配对之外；`prompt()` 捕获转成 `cancelled` 事件（不是 error），回合收尾复位令牌；`aprompt()` 在消费方离场时自动 `cancel()`（这是①的根因修复）；`POST /sessions/{sid}/cancel` 与 `POST /sessions/{sid}/interrupt` 走 `SessionManager.peek()`（不为了操作而**建**引擎）；`/agui` 把 `cancelled` 映射为 RUN_FINISHED；预算闸 = `recursion_limit`（每回合图步数硬顶，默认 60；LangGraph 默认 25 对带工具长任务偏紧）+ 会话累计成本 `max_cost_usd` 超额拒绝开新回合，二者经 `AS_MAX_STEPS` / `AS_MAX_COST_USD` 在单一构造点 `_construct` 读取，坏值回落默认而非静默拆闸。
+  依赖：无。状态：**已建**。18 测（含一条**集成测**：真 LangGraph 图里运行中取消 → 得 `cancelled`，零 API 调用；纯单测直接调 middleware，抓不到「LangGraph 包异常」这类回归）。
+  仍待：`urgent` 的工具间强制中止（点 C 现为协作式：抛在工具执行**前**，不打断已在执行的工具）；成本上限的 UI 呈现与按会话配置。
+
+- **C5 harness 前沿补齐（prompt caching / 思考外露）**
+  动机：审计发现两处纯赚的缺口——① Anthropic 的 prompt caching 需**显式** `cache_control`，此前完全没用（长 system prompt + 十几个工具 schema 每回合重传）；② 模型的思考（Anthropic adaptive thinking / DeepSeek `reasoning_content`）被 `_text_of` 静默丢弃，用户看不到 agent 在想什么。
+  落点：`infra/prompt_cache.py::AnthropicPromptCache`（`wrap_model_call` 钩子）——请求前缀顺序是 `tools → system → messages`，故断点落在 **system 最后一个 block**，一举缓存住「工具 schema + system prompt」这段每回合完全一致的前缀；幂等（已有断点不叠，Anthropic 最多 4 个）；按 `_llm_type=="anthropic-chat"` 判别，其余 provider 透传（DeepSeek 是服务端自动缓存）。**不缓存历史消息**：需每回合挪断点且缓存写入贵 25%，收益/风险比不划算。
+  思考外露：新增 `reasoning_delta` 事件（`_reasoning_of` 兼容 Anthropic thinking block 与 DeepSeek `additional_kwargs.reasoning_content`），`/agui` 映射为 `ReasoningMessageChunkEvent`（客户端 `transformChunks` 合成 START/CONTENT，物化成 `role=reasoning` 消息），前端渲染为默认折叠的「思考」块；思考与正文分流，message_id 不同，不混进 `text_delta`。
+  依赖：无。状态：**已建**。13 测。其中两条是**验真接口**的集成测（fake request 的单测抓不到）：`system_message` 是 `ModelRequest.override` 的合法 key；真 `ChatAnthropic._get_request_payload` 的 `system` 段确实带上 `cache_control`（block 形状写错的话 Anthropic 会**静默不缓存**，只有查真 payload 才知道）。另经插桩确认 deepagents 的真图确实调用 `wrap_model_call`。
+
 ### D. 生态接轨
 
 - **D1 MCP-backed capability adapter**
@@ -80,7 +95,12 @@
 - **E1 trajectory recorder**
   动机：结构化记录决策轨迹，服务后续学习与证伪实验；主流共识为“厚度转向基础设施”。
   落点：订阅 `SessionEvent` 加判断队列裁决加人介入，落为结构化轨迹（observation → action → outcome → 人裁决）。轨迹中最高价值的监督信号由检索 / 证据 / 验证 / 判断队列产出。
-  依赖：无。状态：已建（契约 `core/trajectory.py`、记录器 `infra/trajectory.py`、接入 `DeepAgentsSession.prompt` 旁路落 `workspace/trajectory.jsonl`；4 单测加 live 验证。判断队列裁决与工具参数/结果的补记为后续增强）。
+  依赖：无。状态：**已建且已补全监督信号**（契约 `core/trajectory.py`、记录器 `infra/trajectory.py`、接入 `DeepAgentsSession.prompt` 旁路落 `workspace/trajectory.jsonl`）。
+  2026-07-07 补全（此前只记工具名与成败，E3 与"从轨迹学 triage"拿不到可学的东西）：
+  ① **工具参数与结果**入轨迹——`args` 按 key 脱敏（dsn/password/token/key/secret，含裸 DSN 口令）+ 长值截断，`result` 留 1000 字预览（全文本在 workspace，需要时回读，workspace-as-state）；
+  ② **判断队列裁决**入轨迹——`record_judgment()`，由 `POST /sessions/{sid}/judgments/{item_id}` 旁路补记（裁决可能发生在无会话运行时；轨迹写不动不让裁决失败）；
+  ③ 顺带修两个潜在 bug：工具此前按 **tool_name** 配对（同名工具并行/重复调用会互相覆盖，`is_error`/结果挂错）→ 改按 `tool_call_id`；`_index` 每次从 0 重来（续跑/旁路追加撞车）→ 改为接续已有行数。
+  10 + 1 测（含两条回归）。
 
 - **E2 评测与监控层**
   动机：当前仅有轻量溯源，评测与监控薄弱。

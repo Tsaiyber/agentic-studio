@@ -333,3 +333,35 @@ def test_agui_rejects_bad_thread_id(tmp_path):
     client = TestClient(_app(tmp_path))
     r = client.post("/agui", json=_body("bad id!", "x"))
     assert r.status_code == 400   # _safe_sid 拒非法 thread_id
+
+
+class _FakeEngineReasoning:
+    """思考与正文分流：reasoning_delta → REASONING_MESSAGE_CHUNK。
+
+    客户端 transformChunks 会合成 START/CONTENT，并物化成 role=reasoning 消息。
+    """
+
+    async def aprompt(self, text: str):
+        yield SessionEvent(type="reasoning_delta", text="先看目录…")
+        yield SessionEvent(type="text_delta", text="结论是")
+        yield SessionEvent(type="agent_end")
+
+
+def test_agui_streams_reasoning_separately(tmp_path):
+    from fastapi.testclient import TestClient
+
+    class _H:
+        engine = _FakeEngineReasoning()
+        capabilities = ["metric-query"]
+        model = "m"
+
+    app = _app(tmp_path)
+    app.state.manager.open = lambda *a, **k: _H()
+    r = TestClient(app).post(
+        "/agui", json=_body("s1", "做X"), headers={"Accept": "text/event-stream"}
+    )
+    body = r.text
+    assert "REASONING_MESSAGE_CHUNK" in body and "先看目录" in body
+    assert "TEXT_MESSAGE_CHUNK" in body and "结论是" in body
+    # 思考不能混进正文消息（两者 message_id 必须不同）
+    assert "-think" in body
