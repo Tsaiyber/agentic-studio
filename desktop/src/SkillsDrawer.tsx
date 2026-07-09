@@ -1,7 +1,12 @@
+import { Dialog } from "@astryxdesign/core/Dialog";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { List, ListItem } from "@astryxdesign/core/List";
+import { Text } from "@astryxdesign/core/Text";
 import { useCallback, useEffect, useState } from "react";
 
-// 技能面板（参考 claudecodeui 的 skills panel）：内置能力/工作流/plugin + 本会话自造/加载的 skill。
-// 补齐自扩展能力的 UI 闭环——agent 用 create_skill/load_skill 造的 skill 在此可见、可删。
+// 插件 / 技能面板（Astryx Dialog）：内置 工作流/能力/plugin + 本会话 agent 自造的 skill（可删）。
 const ENGINE = "http://127.0.0.1:8765";
 
 interface Unit {
@@ -47,56 +52,71 @@ export function SkillsDrawer({
       .catch(() => {});
   };
 
-  if (!open) return null;
   const group = (title: string, kind: string) => {
     const items = builtin.filter((u) => u.kind === kind);
     if (!items.length) return null;
     return (
-      <div className="sec">
-        <div className="sec-h">{title}</div>
-        {items.map((u) => (
-          <div className="unit" key={u.name}>
-            <div className="unit-name">{u.name}</div>
-            <div className="unit-desc">{u.description}</div>
-          </div>
-        ))}
-      </div>
+      <VStack gap={1}>
+        <Text type="label">{title}</Text>
+        <List density="compact">
+          {items.map((u) => (
+            <ListItem key={u.name} label={u.name} description={u.description} />
+          ))}
+        </List>
+      </VStack>
     );
   };
 
   return (
-    <>
-      <div className="drawer-scrim" onClick={onClose} />
-      <div className="drawer">
-        <div className="sec-h" style={{ marginTop: 0 }}>
-          技能
-          <button className="mini" onClick={onClose}>
-            ✕
-          </button>
-        </div>
+    <Dialog isOpen={open} onOpenChange={(o) => !o && onClose()} width={520} maxHeight="80vh">
+      <VStack gap={4} padding={4}>
+        <HStack>
+          <Text type="large" weight="bold">
+            插件 / 技能
+          </Text>
+          <div style={{ marginLeft: "auto" }}>
+            <IconButton
+              label="关闭"
+              icon={<Icon icon="close" />}
+              size="sm"
+              variant="ghost"
+              onClick={onClose}
+            />
+          </div>
+        </HStack>
 
-        <div className="sec">
-          <div className="sec-h">会话技能（agent 自造 / 加载）</div>
-          {session.length === 0 && (
-            <div className="dim">（本会话还没自造 skill —— 挂 skills 能力后 agent 可用 create_skill）</div>
+        <VStack gap={1}>
+          <Text type="label">会话技能（agent 自造 / 加载）</Text>
+          {session.length === 0 ? (
+            <Text type="supporting" size="2xs" color="secondary">
+              （本会话还没自造 skill —— 挂 skills 能力后 agent 可用 create_skill）
+            </Text>
+          ) : (
+            <List density="compact">
+              {session.map((s) => (
+                <ListItem
+                  key={s.name}
+                  label={s.name}
+                  description={s.description}
+                  endContent={
+                    <IconButton
+                      label="删除会话技能"
+                      icon={<Icon icon="close" />}
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => del(s.name)}
+                    />
+                  }
+                />
+              ))}
+            </List>
           )}
-          {session.map((s) => (
-            <div className="unit" key={s.name}>
-              <div className="unit-name">
-                {s.name}
-                <button className="mini" title="删除会话技能" onClick={() => del(s.name)}>
-                  ✕
-                </button>
-              </div>
-              <div className="unit-desc">{s.description}</div>
-            </div>
-          ))}
-        </div>
+        </VStack>
 
         {group("工作流", "workflow")}
         {group("能力", "capability")}
         {group("领域 plugin", "plugin")}
-      </div>
-    </>
+      </VStack>
+    </Dialog>
   );
 }

@@ -4,10 +4,13 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useCallback, useEffect, useState } from "react";
+
+import { type Mode, useMode } from "./mode";
 
 const ENGINE = "http://127.0.0.1:8765";
 
@@ -32,6 +35,7 @@ export function SettingsDrawer({
   onClose: () => void;
   sessionId: string;
 }) {
+  const { mode, setMode } = useMode();
   const [model, setModel] = useState("");
   const [mcp, setMcp] = useState<Mcp[]>([]);
   const [models, setModels] = useState<ModelInfo[]>([]);
@@ -122,6 +126,19 @@ export function SettingsDrawer({
             />
           </div>
         </HStack>
+
+        <VStack gap={2}>
+          <Text type="label">外观</Text>
+          <SegmentedControl
+            label="外观模式"
+            value={mode}
+            onChange={(v) => setMode(v as Mode)}
+            size="sm"
+          >
+            <SegmentedControlItem value="light" label="亮色" />
+            <SegmentedControlItem value="dark" label="暗色" />
+          </SegmentedControl>
+        </VStack>
 
         <VStack gap={2}>
           <Selector

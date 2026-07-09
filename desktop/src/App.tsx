@@ -6,6 +6,7 @@ import { ChatPane } from "./ChatPane";
 import { type Cmd, CommandPalette } from "./CommandPalette";
 import { DataPanel } from "./DataPanel";
 import { LeftNav } from "./LeftNav";
+import { useMode } from "./mode";
 import { SettingsDrawer } from "./SettingsDrawer";
 import { SkillsDrawer } from "./SkillsDrawer";
 
@@ -23,6 +24,7 @@ const assignToProject = (project: string, id: string) => {
 };
 
 export default function App() {
+  const { mode, setMode } = useMode();
   const [active, setActive] = useState("");
   const [, setTitle] = useState(""); // 当前会话标题（暂无 topbar 展示，切换时仍记录）
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -72,12 +74,17 @@ export default function App() {
   const commands = useMemo<Cmd[]>(
     () => [
       { id: "new", label: "＋ 新对话", run: () => newSession() },
+      {
+        id: "mode",
+        label: mode === "dark" ? "切换到亮色" : "切换到暗色",
+        run: () => setMode(mode === "dark" ? "light" : "dark"),
+      },
       { id: "right", label: "开/关 右栏（文件/浏览器）", run: () => setRightOpen((v) => !v) },
       { id: "left", label: "开/关 左栏", run: () => setLeftOpen((v) => !v) },
       { id: "plugins", label: "插件 / 技能面板", run: () => setSkillsOpen(true) },
       { id: "sites", label: "站点 / 设置（MCP·资源）", run: () => setSettingsOpen(true) },
     ],
-    [],
+    [mode, setMode],
   );
 
   // bootstrap：选第一个会话；没有就建一个主会话。

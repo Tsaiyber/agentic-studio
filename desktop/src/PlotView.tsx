@@ -1,3 +1,4 @@
+import { Button } from "@astryxdesign/core/Button";
 import Plotly from "plotly.js-dist-min";
 import createPlotlyComponent from "react-plotly.js/factory";
 
@@ -38,13 +39,14 @@ export function PlotView({ figure, filename = "chart" }: { figure: Figure; filen
   }
   return (
     <div className="plot-wrap">
-      <button
-        className="mini plot-png"
-        title="导出 PNG"
-        onClick={() => exportPlotlyPng(figure, filename)}
-      >
-        ⤓ PNG
-      </button>
+      <div className="plot-png">
+        <Button
+          label="⤓ PNG"
+          variant="secondary"
+          size="sm"
+          onClick={() => exportPlotlyPng(figure, filename)}
+        />
+      </div>
       <Plot
         data={figure.data}
         layout={{ autosize: true, margin: { t: 32, r: 12, b: 36, l: 44 }, ...(figure.layout ?? {}) }}

@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { CommandPalette as AxCommandPalette } from "@astryxdesign/core/CommandPalette";
+import { createStaticSource } from "@astryxdesign/core/Typeahead";
+import { useEffect, useMemo, useState } from "react";
 
 const ENGINE = "http://127.0.0.1:8765";
 
@@ -12,7 +14,7 @@ interface SessionRow {
   title?: string;
 }
 
-// ⌘K 命令面板：静态动作 + 动态会话切换；搜索 / 方向键 / Enter 执行 / Esc 关。手搓不引 cmdk。
+// ⌘K 命令面板（Astryx CommandPalette）：命令 + 对话，按 auxiliaryData.group 自动分组。
 export function CommandPalette({
   open,
   onClose,
@@ -24,94 +26,53 @@ export function CommandPalette({
   actions: Cmd[];
   onSelectSession: (id: string, title: string) => void;
 }) {
-  const [q, setQ] = useState("");
-  const [sel, setSel] = useState(0);
   const [sessions, setSessions] = useState<SessionRow[]>([]);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    setQ("");
-    setSel(0);
     fetch(`${ENGINE}/sessions`)
       .then((r) => r.json())
       .then((d) => setSessions(d.sessions ?? []))
-      .catch(() => setSessions([]));
-    // autofocus（autoFocus 属性偶发失效，手动兜底）
-    const t = setTimeout(() => inputRef.current?.focus(), 0);
-    return () => clearTimeout(t);
+      .catch(() => {});
   }, [open]);
 
-  const cmds = useMemo<Cmd[]>(
+  const items = useMemo(
     () => [
-      ...actions,
+      ...actions.map((a) => ({
+        id: `cmd:${a.id}`,
+        label: a.label,
+        auxiliaryData: { group: "命令" },
+      })),
       ...sessions.map((s) => ({
-        id: `sess-${s.session_id}`,
-        label: `切换会话 · ${s.title || s.session_id}`,
-        run: () => onSelectSession(s.session_id, s.title || s.session_id),
+        id: `sess:${s.session_id}`,
+        label: s.title || s.session_id,
+        auxiliaryData: { group: "对话" },
       })),
     ],
-    [actions, sessions, onSelectSession],
+    [actions, sessions],
   );
 
-  const filtered = useMemo(
-    () => cmds.filter((c) => c.label.toLowerCase().includes(q.toLowerCase())),
-    [cmds, q],
-  );
-  const clampedSel = Math.min(sel, Math.max(0, filtered.length - 1));
+  const source = useMemo(() => createStaticSource(items), [items]);
 
-  if (!open) return null;
-
-  const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setSel((s) => Math.min(s + 1, filtered.length - 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setSel((s) => Math.max(s - 1, 0));
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      const c = filtered[clampedSel];
-      if (c) {
-        c.run();
-        onClose();
-      }
-    } else if (e.key === "Escape") {
-      onClose();
+  const pick = (value: string) => {
+    if (value.startsWith("cmd:")) {
+      actions.find((a) => `cmd:${a.id}` === value)?.run();
+    } else if (value.startsWith("sess:")) {
+      const id = value.slice("sess:".length);
+      onSelectSession(id, sessions.find((s) => s.session_id === id)?.title || id);
     }
+    onClose();
   };
 
   return (
-    <div className="modal-scrim" onClick={onClose}>
-      <div className="cmdk" onClick={(e) => e.stopPropagation()}>
-        <input
-          ref={inputRef}
-          className="cmdk-input"
-          placeholder="命令 / 搜索会话…"
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            setSel(0);
-          }}
-          onKeyDown={onKey}
-        />
-        <ul className="cmdk-list">
-          {filtered.map((c, i) => (
-            <li
-              key={c.id}
-              className={i === clampedSel ? "sel" : ""}
-              onMouseEnter={() => setSel(i)}
-              onClick={() => {
-                c.run();
-                onClose();
-              }}
-            >
-              {c.label}
-            </li>
-          ))}
-          {!filtered.length && <li className="dim">无匹配</li>}
-        </ul>
-      </div>
-    </div>
+    <AxCommandPalette
+      isOpen={open}
+      onOpenChange={(o) => !o && onClose()}
+      searchSource={source}
+      onValueChange={pick}
+      label="命令面板"
+      emptySearchText="无匹配"
+      emptyBootstrapText="输入以搜索命令或对话"
+    />
   );
 }
