@@ -1,4 +1,4 @@
-"""E3 phase-2 组件 sweep（cropland §1，数字密集）：full / no-guardrail / no-expand 三条对照。
+﻿"""E3 phase-2 组件 sweep（cropland §1，数字密集）：full / no-guardrail / no-expand 三条对照。
 
 隔离两个可自动测量的写作微环机制：
 - guardrail（number_check 驱动的确定性自纠修复）→ 影响保真（未着地数字）。
@@ -27,7 +27,7 @@ from agentic_studio.eval import (  # noqa: E402
 from agentic_studio.workflows.grounded_brief import run_brief  # noqa: E402
 
 PLUGIN = "agentic_studio/skills/cropland-spatiotemporal"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 SCOPE = {"regions": ["四川省"], "sections": ["1"], "breakdown": False}
 _CFG = r"E:\WorkSpace\SmartCroplandAnalytics\backend\config.yaml"
 

@@ -1,4 +1,4 @@
-"""实验①-大规模：数字护栏 ablation 的**多种子**版（N 次独立跑，比 mean±range）。
+﻿"""实验①-大规模：数字护栏 ablation 的**多种子**版（N 次独立跑，比 mean±range）。
 把单跑的"19→2"升级成分布证据——md 金标准的"多种子重复 N≥5"项。
 同 falsify_run 的密集 scope(§1+§4)；护栏 ON(full) vs OFF(ablate)，各跑 N 次。
 DSN 从 backend config.yaml 派生·打码·口令不打印。
@@ -21,7 +21,7 @@ from dotenv import load_dotenv  # noqa: E402
 from agentic_studio.workflows.grounded_brief import run_brief  # noqa: E402
 
 PLUGIN = "agentic_studio/skills/cropland-spatiotemporal"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 SCOPE = {"regions": ["四川省"], "sections": ["1", "4"], "breakdown": False}
 _CFG = r"E:\WorkSpace\SmartCroplandAnalytics\backend\config.yaml"
 N_SEEDS = 5

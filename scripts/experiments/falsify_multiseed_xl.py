@@ -1,4 +1,4 @@
-"""实验①-XL（规模 ~10×）：数字护栏 ablation，全章节(§1–§4)+breakdown(21市州)，多种子 N=5。
+﻿"""实验①-XL（规模 ~10×）：数字护栏 ablation，全章节(§1–§4)+breakdown(21市州)，多种子 N=5。
 比 falsify_multiseed（§1+§4 无 breakdown）数字量约 10×——更密集、更接近真实长报告。
 护栏 ON(full) vs OFF(ablate) 各 N 次，比 mean/中位/range。DSN 派生·打码·口令不打印。
 
@@ -20,7 +20,7 @@ from dotenv import load_dotenv  # noqa: E402
 from agentic_studio.workflows.grounded_brief import run_brief  # noqa: E402
 
 PLUGIN = "agentic_studio/skills/cropland-spatiotemporal"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 SCOPE = {"regions": ["四川省"], "sections": ["1", "2", "3", "4"], "breakdown": True}  # ~10×
 _CFG = r"E:\WorkSpace\SmartCroplandAnalytics\backend\config.yaml"
 N_SEEDS = 5

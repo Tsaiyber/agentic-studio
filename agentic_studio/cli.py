@@ -1,7 +1,6 @@
-"""CLI 入口。子命令：
+﻿"""CLI 入口。子命令：
 - info / chat（debug 入口）/ research（DeepResearch，gen 家族）
 - repl（本地交互式多轮对话：codex 式常驻会话、流式、工具可见、可续跑）
-- serve（本地引擎 API：REST+WS，供 Tauri 桌面壳/任意前端调用）
 - swarm（动态多 agent：coordinator 可 spawn 子 agent 协作，软中断通信 + 共享 plan）
 - write（通用 runtime 对话单发：/能力 @plugin 约定，--session 续跑）
 - brief（grounded-write 一次性驱动：plugin + scope JSON）
@@ -19,6 +18,7 @@ from urllib.parse import urlparse
 import typer
 from dotenv import load_dotenv
 from rich import print as rprint
+from rich.console import Console
 
 # 静音 deepagents 0.6.7 调 Mirage backend 旧方法 `ls_info` 的弃用告警（每次 ls 刷屏）。
 # 根因见 §11.5 支线 F：deepagents 0.7.0 改名 ls，Mirage 仍用 ls_info；已 pin <0.7。
@@ -102,15 +102,55 @@ def _require_model_key(model: str) -> None:
         raise typer.Exit(1)
 
 
+# 工具参数预览上限：大代码块（run_python/render_chart）会刷屏，截断到看得清意图即可。
+_ARG_PREVIEW = 240
+# markup=False 防工具参数里的 '[' 被 rich 当标记吃掉；soft_wrap 防流式增量被硬折行。
+_CON = Console(soft_wrap=True, highlight=False, markup=False)
+
+
+def _show_thinking() -> bool:
+    """思考默认外露（AS_SHOW_THINKING=0/off 可关显示；关生成用 AS_EFFORT=off）。"""
+    return (os.environ.get("AS_SHOW_THINKING") or "").strip().lower() not in (
+        "0", "off", "no", "false"
+    )
+
+
 def _print_events(sess, message: str) -> None:
-    """流式打印一个会话的事件直到 agent_end（**不关闭**会话，供 REPL 多轮复用）。"""
+    """流式打印一个会话的事件直到 agent_end（**不关闭**会话，供 REPL 多轮复用）。
+
+    四条流分开渲染、互不混淆：思考（dim，💭 起头）/ 工具名 / 工具参数增量（dim，截断）/ 正文。
+    工具参数是**流式**的——工具执行期间就能看到它要干什么，不必等 tool_end。
+    """
+    show_think = _show_thinking()
+    thinking = False   # 是否正处在一段思考里（用于收尾补换行）
+    shown = 0          # 本次工具调用已打印的参数字符数
+
     for ev in sess.prompt(message):
+        if ev.type == "reasoning_delta":
+            if show_think:
+                if not thinking:
+                    _CON.print("\n💭 ", style="dim", end="")
+                    thinking = True
+                _CON.print(ev.text, style="dim", end="")
+            continue
+        if thinking:  # 思考段结束，补个换行再走正文/工具
+            print()
+            thinking = False
         if ev.type == "text_delta":
             print(ev.text, end="", flush=True)
         elif ev.type == "tool_start":
-            rprint(f"\n[cyan][tool> {ev.tool_name}][/]")
+            shown = 0
+            # 用 _CON（markup=False）而非 rprint：'[tool> x]' 会被 rich 当标记吃掉，工具名就没了
+            _CON.print(f"\n[tool> {ev.tool_name}] ", style="cyan", end="")
+        elif ev.type == "tool_args":
+            if shown < _ARG_PREVIEW:
+                chunk = ev.text[: _ARG_PREVIEW - shown]
+                _CON.print(chunk.replace("\n", " "), style="dim", end="")
+                shown += len(chunk)
+                if shown >= _ARG_PREVIEW:
+                    _CON.print(" …", style="dim", end="")
         elif ev.type == "tool_end":
-            rprint(f"[dim][tool< {ev.tool_name} {'ERR' if ev.is_error else 'ok'}][/]")
+            _CON.print(f"\n[tool< {ev.tool_name} {'ERR' if ev.is_error else 'ok'}]", style="dim")
         elif ev.type == "error":
             rprint(f"\n[red][x] {ev.text}[/]")
         elif ev.type == "agent_end":
@@ -129,7 +169,7 @@ def _stream_session(sess, message: str) -> None:
 def chat(
     message: str = typer.Argument(..., help="发给 agent 的一句话"),
     workspace: str = typer.Option("", "--workspace", "-w", help="工作区目录（默认临时目录）"),
-    model: str = typer.Option("deepseek:deepseek-chat", "--model", "-m"),
+    model: str = typer.Option("deepseek:deepseek-v4-flash", "--model", "-m"),
     db: list[str] = typer.Option(
         None, "--db", help="可重复：'alias=DSN' 或纯 DSN（别名取库名）。每个挂为只读 /db/<alias>"
     ),
@@ -164,7 +204,7 @@ def chat(
 def research(
     topic: str = typer.Argument(..., help="研究主题 / 问题"),
     workspace: str = typer.Option("", "--workspace", "-w", help="工作区目录（默认临时目录）"),
-    model: str = typer.Option("deepseek:deepseek-chat", "--model", "-m"),
+    model: str = typer.Option("deepseek:deepseek-v4-flash", "--model", "-m"),
     requirements: str = typer.Option("", "--requirements", help="内容要求（指令注入：要覆盖什么）"),
     structure: str = typer.Option("", "--structure", help="结构 / outline 约束"),
     style: str = typer.Option("", "--style", help="风格要求（语气 / 术语 / 参考文档）"),
@@ -226,7 +266,7 @@ def write(
         "studio", "--session", "-s", help="会话 id（同 id+workspace = 续跑）"
     ),
     workspace: str = typer.Option("", "--workspace", "-w", help="工作区（默认按会话 id 定位）"),
-    model: str = typer.Option("deepseek:deepseek-chat", "--model", "-m"),
+    model: str = typer.Option("deepseek:deepseek-v4-flash", "--model", "-m"),
     skills_dir: str = typer.Option(
         _SKILLS_DEFAULT, "--skills", help="skills 根目录（能力+plugin 同处）"
     ),
@@ -234,6 +274,10 @@ def write(
     capabilities: str = typer.Option(
         "grounded-writing", "--capabilities", "-c",
         help="挂载的能力（逗号分隔，如 grounded-writing,metric-query）",
+    ),
+    web: bool = typer.Option(
+        False, "--web/--no-web",
+        help="联网搜索（默认关；provider 见 AS_WEB_PROVIDER，默认免费 jina）",
     ),
 ) -> None:
     """通用 runtime 对话会话（统一 workspace；session 不绑定 plugin，能力按需拉起）。"""
@@ -247,9 +291,11 @@ def write(
     ws = workspace or str(Path(base) / f"write-{session}")
     sess = build_chat_session(
         ws, model, skills_root=skills_dir, capabilities=caps,
-        corpus_dir=corpus or None, session_id=session,
+        corpus_dir=corpus or None, session_id=session, enable_web=web,
     )
-    rprint(f"[dim]workspace={ws}  session={session}  model={model}  caps={','.join(caps)}[/]\n")
+    web_note = "  web=on" if web else ""
+    rprint(f"[dim]workspace={ws}  session={session}  model={model}  "
+           f"caps={','.join(caps)}{web_note}[/]\n")
     _stream_session(sess, message)
 
 
@@ -349,13 +395,17 @@ def repl(
         "studio", "--session", "-s", help="会话 id（同 id+workspace = 续跑）"
     ),
     workspace: str = typer.Option("", "--workspace", "-w", help="工作区（默认按会话 id 定位）"),
-    model: str = typer.Option("deepseek:deepseek-chat", "--model", "-m"),
+    model: str = typer.Option("deepseek:deepseek-v4-flash", "--model", "-m"),
     skills_dir: str = typer.Option(
         _SKILLS_DEFAULT, "--skills", help="skills 根目录（能力+plugin 同处）"
     ),
     corpus: str = typer.Option("", "--corpus", help="只读参考文档目录（挂 /corpus）"),
     capabilities: str = typer.Option(
         "all", "--capabilities", "-c", help="挂载能力：'all'（默认）或逗号分隔名"
+    ),
+    web: bool = typer.Option(
+        False, "--web/--no-web",
+        help="联网搜索（默认关；provider 见 AS_WEB_PROVIDER，默认免费 jina）",
     ),
 ) -> None:
     """本地交互式 REPL（codex 式多轮对话）：常驻会话、流式、工具可见、可续跑。
@@ -375,7 +425,7 @@ def repl(
     ws = workspace or str(Path(base) / f"write-{session}")
     pending: list = []  # agent 的 mount_resource/unmount_resource 排队请求（回合间排空）
     spec = SessionSpec(session_id=session, workspace_root=ws, units=caps,
-                       model=model, corpus_dir=corpus or None)
+                       model=model, corpus_dir=corpus or None, enable_web=web)
     state = {"spec": spec, "sess": build(spec, skills_root=skills_dir,
                                          extra_tools=make_resource_tools(pending))}
 
@@ -454,38 +504,10 @@ def repl(
 
 
 @app.command()
-def serve(
-    host: str = typer.Option("127.0.0.1", "--host", help="监听地址（默认仅本地回环）"),
-    port: int = typer.Option(8765, "--port", "-p"),
-    model: str = typer.Option("deepseek:deepseek-chat", "--model", "-m", help="默认会话模型"),
-    skills_dir: str = typer.Option(_SKILLS_DEFAULT, "--skills", help="skills 根目录"),
-    base: str = typer.Option(
-        "", "--base", help="会话工作区根（默认 AS_WORKSPACE_ROOT 或 ./.workspaces）"
-    ),
-) -> None:
-    """起本地引擎 API（REST + WebSocket），供 Tauri 桌面壳或任意前端调用。
-
-    不在此校验 API key（浏览能力/会话/文件无需 key；真正跑回合时缺 key 会报 error 事件）。
-    """
-    load_dotenv()
-
-    import uvicorn
-
-    from agentic_studio.server.app import create_app
-
-    root = base or os.environ.get("AS_WORKSPACE_ROOT") or str(Path.cwd() / ".workspaces")
-    application = create_app(base_dir=root, skills_root=skills_dir, default_model=model)
-    rprint(f"[dim]engine API → http://{host}:{port}   base={root}   model={model}[/]")
-    # http="h11"：用纯 Python HTTP 解析器，绕开 uvicorn[standard] 的 httptools 原生扩展
-    # （Windows 上 .pyd 易被 uv sync 锁文件搞坏 → HttpRequestParser 缺失）。本机单用户，性能无所谓。
-    uvicorn.run(application, host=host, port=port, log_level="warning", http="h11")
-
-
-@app.command()
 def swarm(
     task: str = typer.Argument(..., help="给 coordinator 的任务（它可派生子 agent 协作）"),
     session: str = typer.Option("swarm", "--session", "-s", help="swarm/coordinator id"),
-    model: str = typer.Option("deepseek:deepseek-chat", "--model", "-m"),
+    model: str = typer.Option("deepseek:deepseek-v4-flash", "--model", "-m"),
     skills_dir: str = typer.Option(_SKILLS_DEFAULT, "--skills"),
     capabilities: str = typer.Option(
         "", "--capabilities", "-c", help="子 agent 挂的能力（逗号分隔；默认无）"
@@ -529,7 +551,7 @@ def brief(
         help='scope JSON（键见 plugin 的 scope schema），如 \'{"regions":["成都市"]}\'',
     ),
     workspace: str = typer.Option("", "--workspace", "-w"),
-    model: str = typer.Option("deepseek:deepseek-chat", "--model", "-m"),
+    model: str = typer.Option("deepseek:deepseek-v4-flash", "--model", "-m"),
     skills_dir: str = typer.Option(_SKILLS_DEFAULT, "--skills"),
 ) -> None:
     """一次性跑 grounded-write 驱动器（不经对话；产物落 workspace）。"""

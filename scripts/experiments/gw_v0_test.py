@@ -1,4 +1,4 @@
-"""grounded-write v0 端到端测（架构 §6）：2 节 → 研究→写作→assemble → 带 [N] 引用的成稿。"""
+﻿"""grounded-write v0 端到端测（架构 §6）：2 节 → 研究→写作→assemble → 带 [N] 引用的成稿。"""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from agentic_studio.workflows.grounded_write import generate_v0  # noqa: E402
 
 CARDS = "E:/WorkSpace/堰塞湖专著/洪水预测篇/index/cards.json"
 ABSTRACTS = "E:/WorkSpace/堰塞湖专著/洪水预测篇/index/abstracts.json"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 WS = ".cache/gw_v0_test"
 
 SECTIONS = [

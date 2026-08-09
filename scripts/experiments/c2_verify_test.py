@@ -1,4 +1,4 @@
-"""实验 C2（并行核验=更对）：核验层 ablation——run_brief 带 Verifier vs 不带（都开护栏）。
+﻿"""实验 C2（并行核验=更对）：核验层 ablation——run_brief 带 Verifier vs 不带（都开护栏）。
 Verifier 在写作子环回证据核对论断（保真）；比残留保真违例（未着地数字/矛盾/悬空引用）。
 单跑×2 臂为方向性结果（方差见②/多种子）。DSN 派生·打码·口令不打印。
 
@@ -22,7 +22,7 @@ from agentic_studio.infra.research.verify import Verifier  # noqa: E402
 from agentic_studio.workflows.grounded_brief import run_brief  # noqa: E402
 
 PLUGIN = "agentic_studio/skills/cropland-spatiotemporal"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 SCOPE = {"regions": ["四川省"], "sections": ["1", "4"], "breakdown": False}
 _CFG = r"E:\WorkSpace\SmartCroplandAnalytics\backend\config.yaml"
 

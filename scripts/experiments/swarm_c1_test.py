@@ -1,4 +1,4 @@
-"""Exp C1（并行分解猜想）：同一多子节简报，run_brief parallel=1(顺序) vs N(并行)。
+﻿"""Exp C1（并行分解猜想）：同一多子节简报，run_brief parallel=1(顺序) vs N(并行)。
 量墙钟时间 + 保真(未着地数字)是否不变——swarm 论点 C1 的代理（用 brief 自带并行，
 非 infra/swarm 运行时）。DSN 从 backend config.yaml 派生注入、打码、口令不打印。
 
@@ -21,7 +21,7 @@ from dotenv import load_dotenv  # noqa: E402
 from agentic_studio.workflows.grounded_brief import run_brief  # noqa: E402
 
 PLUGIN = "agentic_studio/skills/cropland-spatiotemporal"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 SCOPE = {"regions": ["四川省"], "sections": ["1", "4"], "breakdown": False}  # 4 子节可并行
 _CFG = r"E:\WorkSpace\SmartCroplandAnalytics\backend\config.yaml"
 PARALLELISM = (("seq", 1), ("swarm", 4))

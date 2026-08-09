@@ -1,4 +1,4 @@
-"""实验①：保真验证可行性探针（de-risk ADR §8 / §19.1 的"唯一警讯"）。
+﻿"""实验①：保真验证可行性探针（de-risk ADR §8 / §19.1 的"唯一警讯"）。
 
 问题：给"论断 + 它引用的源"，LLM 能否稳定判 supported / contradicted / not_mentioned，
 尤其能否**抓住被篡改的论断**（"看着 grounded、实则曲解源"是 grounded-write 的核心风险）。
@@ -12,7 +12,7 @@
   vs 3 票对抗式(temp>0 取多数)。重点指标 = contradicted 召回（漏掉 = 危险）。
 
 用法：
-  uv run python scripts/experiments/faithfulness_probe.py --n 20 --model deepseek:deepseek-chat
+  uv run python scripts/experiments/faithfulness_probe.py --n 20 --model deepseek:deepseek-v4-flash
   （需 .env 里的 DEEPSEEK_API_KEY；--no-ensemble 省一半调用）
 """
 
@@ -226,7 +226,7 @@ def report(name: str, items: list[dict], key: str) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=20, help="contradicted item 目标数（每篇造 3 类）")
-    ap.add_argument("--model", default="deepseek:deepseek-chat")
+    ap.add_argument("--model", default="deepseek:deepseek-v4-flash")
     ap.add_argument("--cards", default="E:/WorkSpace/堰塞湖专著/洪水预测篇/index/cards.json")
     ap.add_argument("--abstracts", default="E:/WorkSpace/堰塞湖专著/洪水预测篇/index/abstracts.json")
     ap.add_argument("--no-ensemble", action="store_true")

@@ -14,7 +14,7 @@
 - **平台**：单一 `UnitRegistry`、挂载即可见、持久会话（SqliteSaver）。
 - **多 agent**：确定性 fanout（既有）加动态 swarm（registry / runtime / plan / conflict / worktree）、provider 模型目录、软中断、工具人审闸。
 - **决策轨迹**：trajectory recorder（消费 SessionEvent 落 `workspace/trajectory.jsonl`，roadmap E1）。
-- **入口与分发**：CLI（含 `serve`/`repl`/`swarm`）、引擎 API（FastAPI REST+WS）、Tauri 外壳骨架、PyInstaller 打包验证（87MB exe）。
+- **入口**：CLI（含 `repl`/`write`/`brief`/`swarm`/`research`）。
 
 ---
 
@@ -58,29 +58,28 @@
   落点：定义 guarded 的强制工序集；接通 scripted 的 `graph_factory`；平台拒绝“声明强约束却走全自主路径”的装配。
   依赖：guarded 工序集的定义。状态：**已建**——`build()` 三档真差异：scripted→**派发到该 workflow 的引擎工厂**（私有子图，`factory(spec)->SessionEngine`；声明 scripted 却无 factory→拒绝，即"平台拒绝声明强约束却走全自主"）；guarded→禁运行期注入工具（裸 spawn）+ allow_exec=False；autonomous→放行。2 单测（无 factory 拒绝 / 有 factory 派发）。仍待：guarded「强制工序集」的具体语义（无消费者前不预建，纪律 8）。
 
-- **C2 swarm 接入 server**
-  动机：使桌面应用可启动 swarm（CLI 已打通）。
-  落点：`server/app.py` 增加 swarm 的 REST / WS 接线。
-  依赖：无。状态：**REST + WS 流式 均已建**（`POST /swarm` run-to-completion；`WS /swarm/stream` coordinator 经引擎 `aprompt()` **实时**回事件 + 末帧 `swarm_done`；fake-runtime 端点测 3 例，含 websocket）。C2 完成。
+- **C2 swarm 接入外部入口** —— **已取消**（随 HTTP 层一并移除；swarm 入口只保留 `cli swarm`）。
 
 - **C3 autonomous 会话默认注入 swarm 工具**
   动机：普通自治会话可直接使用 spawn 等能力。
   落点：~~`build_chat_session` 加开关~~。
-  依赖：无。状态：**已重新界定（subsumed）**——swarm 工具必须绑 `SwarmRuntime`（spawn 进它），裸会话注入会得到无 runtime 的死工具。故"普通会话用 swarm"经 `SwarmRuntime.open_root` 起会话来提供，入口 = `cli swarm` + `POST /swarm`（C2）。不做裸 flag。
+  依赖：无。状态：**已重新界定（subsumed）**——swarm 工具必须绑 `SwarmRuntime`（spawn 进它），裸会话注入会得到无 runtime 的死工具。故"普通会话用 swarm"经 `SwarmRuntime.open_root` 起会话来提供，入口 = `cli swarm`。不做裸 flag。
 
 - **C4 运行期控制回路（停止 / 插话 / 预算）**
   动机：北极星是「稀缺的人类判断操控尽可能大的复杂度」，其前提是人**能随时介入**。审计发现三条断裂：
-  ① 停止是假停——前端 abort 只断 SSE，`aprompt` 的工作线程仍把整回合跑完（继续烧 token、继续写工作区、结果仍落 checkpointer）；
-  ② 软中断（Inbox + 注入点 D）已建且有测，但 **server 无任何端点调 `post_message`**，UI 侧三个用途（agent 间通信 / 判断队列注入 / 用户插话）全部够不着；
+  ① 停止是假停——消费方 abort 只断事件流，`aprompt` 的工作线程仍把整回合跑完（继续烧 token、继续写工作区、结果仍落 checkpointer）；
+  ② 软中断（Inbox + 注入点 D）已建且有测，但**外部无入口调 `post_message`**，三个用途（agent 间通信 / 判断队列注入 / 用户插话）全部够不着；
   ③ 权限围栏 4 名为「预算/深度」，实现只有 swarm spawn 深度，chat 会话**无 token/成本/步数上限**。
-  落点：`CancelToken` + `RunCancelled`（`infra/soft_interrupt.py`），`SoftInterruptMiddleware` 在**两个安全点**检查——注入点 D（`before_model`）与点 C（`wrap_tool_call`，工具执行前），故取消永远落在 tool_use/tool_result 配对之外；`prompt()` 捕获转成 `cancelled` 事件（不是 error），回合收尾复位令牌；`aprompt()` 在消费方离场时自动 `cancel()`（这是①的根因修复）；`POST /sessions/{sid}/cancel` 与 `POST /sessions/{sid}/interrupt` 走 `SessionManager.peek()`（不为了操作而**建**引擎）；`/agui` 把 `cancelled` 映射为 RUN_FINISHED；预算闸 = `recursion_limit`（每回合图步数硬顶，默认 60；LangGraph 默认 25 对带工具长任务偏紧）+ 会话累计成本 `max_cost_usd` 超额拒绝开新回合，二者经 `AS_MAX_STEPS` / `AS_MAX_COST_USD` 在单一构造点 `_construct` 读取，坏值回落默认而非静默拆闸。
+  落点：`CancelToken` + `RunCancelled`（`infra/soft_interrupt.py`），`SoftInterruptMiddleware` 在**两个安全点**检查——注入点 D（`before_model`）与点 C（`wrap_tool_call`，工具执行前），故取消永远落在 tool_use/tool_result 配对之外；`prompt()` 捕获转成 `cancelled` 事件（不是 error），回合收尾复位令牌；`aprompt()` 在消费方离场时自动 `cancel()`（这是①的根因修复）；对外接口即引擎自身的 `cancel()` / `post_message()`（此前的 HTTP 端点已随 UI 线移除）；预算闸 = `recursion_limit`（每回合图步数硬顶，默认 60；LangGraph 默认 25 对带工具长任务偏紧）+ 会话累计成本 `max_cost_usd` 超额拒绝开新回合，二者经 `AS_MAX_STEPS` / `AS_MAX_COST_USD` 在单一构造点 `_construct` 读取，坏值回落默认而非静默拆闸。
   依赖：无。状态：**已建**。18 测（含一条**集成测**：真 LangGraph 图里运行中取消 → 得 `cancelled`，零 API 调用；纯单测直接调 middleware，抓不到「LangGraph 包异常」这类回归）。
-  仍待：`urgent` 的工具间强制中止（点 C 现为协作式：抛在工具执行**前**，不打断已在执行的工具）；成本上限的 UI 呈现与按会话配置。
+  仍待：`urgent` 的工具间强制中止（点 C 现为协作式：抛在工具执行**前**，不打断已在执行的工具）；成本上限的按会话配置。
+  **思考深度总闸（2026-08-09 加）**：`AS_EFFORT` 环境变量，三级优先 = 代码显式参数 > `AS_EFFORT` > `catalog.py` 每模型默认；`off`/`none`/`disabled` 关思考。动机：DeepSeek V4 起 thinking **默认开且 effort=high**，对工具循环是成倍 token 与延迟，必须可调且不吃上游隐式默认。
 
 - **C5 harness 前沿补齐（prompt caching / 思考外露）**
   动机：审计发现两处纯赚的缺口——① Anthropic 的 prompt caching 需**显式** `cache_control`，此前完全没用（长 system prompt + 十几个工具 schema 每回合重传）；② 模型的思考（Anthropic adaptive thinking / DeepSeek `reasoning_content`）被 `_text_of` 静默丢弃，用户看不到 agent 在想什么。
   落点：`infra/prompt_cache.py::AnthropicPromptCache`（`wrap_model_call` 钩子）——请求前缀顺序是 `tools → system → messages`，故断点落在 **system 最后一个 block**，一举缓存住「工具 schema + system prompt」这段每回合完全一致的前缀；幂等（已有断点不叠，Anthropic 最多 4 个）；按 `_llm_type=="anthropic-chat"` 判别，其余 provider 透传（DeepSeek 是服务端自动缓存）。**不缓存历史消息**：需每回合挪断点且缓存写入贵 25%，收益/风险比不划算。
-  思考外露：新增 `reasoning_delta` 事件（`_reasoning_of` 兼容 Anthropic thinking block 与 DeepSeek `additional_kwargs.reasoning_content`），`/agui` 映射为 `ReasoningMessageChunkEvent`（客户端 `transformChunks` 合成 START/CONTENT，物化成 `role=reasoning` 消息），前端渲染为默认折叠的「思考」块；思考与正文分流，message_id 不同，不混进 `text_delta`。
+  思考外露：新增 `reasoning_delta` 事件（`_reasoning_of` 兼容 Anthropic thinking block 与 DeepSeek `additional_kwargs.reasoning_content`），消费方（`cli repl`）单独渲染；思考与正文分流，message_id 不同，不混进 `text_delta`。
+  **2026-08-09 修正（联网冒烟抓出）**：这条对 DeepSeek **从未真正通过**——`langchain-openai` 明文只对齐官方 OpenAI 规范，第三方非标响应字段（含 `reasoning_content`）**直接丢弃**；实测上游返回 31 个思考分片而 langchain 侧 `additional_kwargs` 全空。13 条单测全绿是因为它们喂的是假消息，测的是 `_reasoning_of` 而非真实链路。改用 `langchain-deepseek` 的 `ChatDeepSeek` 后实测通过（flash/low 26 片、pro/high 236 片，正文不混）。**教训已固化为 `scripts/smoke_live.py`**（engineering.md §6.2）：接口契约只能用真实调用验，假消息永远测不出适配层丢没丢字段。
   依赖：无。状态：**已建**。13 测。其中两条是**验真接口**的集成测（fake request 的单测抓不到）：`system_message` 是 `ModelRequest.override` 的合法 key；真 `ChatAnthropic._get_request_payload` 的 `system` 段确实带上 `cache_control`（block 形状写错的话 Anthropic 会**静默不缓存**，只有查真 payload 才知道）。另经插桩确认 deepagents 的真图确实调用 `wrap_model_call`。
 
 ### D. 生态接轨
@@ -131,22 +130,14 @@
   落点：统一读写接口；跨会话长期记忆先设计后建。
   依赖：无。状态：**统一接口已建**（`infra/memory.py::Memory`：工作记忆 note/read/notes 落 `workspace/memory`、短期 recent 经 `history_fn`、长期 recall 经注入 searcher；3 单测）。仍待：跨会话**持久**长期索引、接入会话装配默认提供 Memory。
 
-### G. 桌面与分发
+### G. 分发
 
-- **G1 桌面应用 P1–P4**
-  动机：交付桌面形态（前端、权限审批 UI、@文件）。
-  落点：`desktop/` 前端与 Rust 外壳。
-  依赖：C2（swarm 接入）为可选增强。状态：进行中（骨架已建）。
+> UI 线（桌面壳、前端、引擎 HTTP API、PyInstaller/Tauri 打包）已于 2026-08-09 整体移除；项目回到纯 Python 库 + CLI。G1/G3 随之取消。
 
 - **G2 fastembed-rs 瘦身**
-  动机：移除 torch 以缩减分发体积（可行性已验证，见 packaging.md §2）。
+  动机：移除 torch 以缩减安装体积与冷启动开销。
   落点：经 PyO3 封装 bge-m3，替换 `infra/corpus/embed.py` 的 Embedder 后端，重算语料并验证 R@5。
   依赖：无。状态：设计已定。
-
-- **G3 打包与 bundle 打磨**
-  动机：可分发的 exe。
-  落点：PyInstaller sidecar 加 Tauri bundle（图标、自更新）。
-  依赖：G2（瘦身后）。状态：进行中。
 
 ---
 
@@ -161,9 +152,9 @@ A2 plugin↔workflow 绑定 ──▶ B1 数据计算骨架+受控 sandbox ─�
 
 A1 能力可见性纪律（独立，轻量）
 D1 MCP adapter（独立）
-C1/C2/C3 执行与 swarm 接线（独立）
+C1/C3 执行模式与 swarm 入口（独立）
 F1/F2 装配与记忆（独立）
-G1/G2/G3 桌面与分发（独立线）
+G2 fastembed-rs 瘦身（独立线）
 ```
 
 建议分批：
@@ -171,4 +162,4 @@ G1/G2/G3 桌面与分发（独立线）
 - **近期（低成本、解锁后续或纠正纪律）**：A1（可见性纪律）、A2（绑定契约）、E1（轨迹记录，是 E3 与未来学习的前提）。
 - **中期（产品扩展与生态）**：B1+B2（数据计算骨架，依赖 A2）、D1（MCP 接轨）、C1（执行模式 enforcement）。
 - **战略（验证核心主张）**：E3（证伪实验，依赖 E1）——优先级最高，应尽早安排可独立测的小规模版本，不必等全链路就绪。
-- **交付线（可并行）**：G1–G3 桌面与分发、C2/C3 swarm 接入。
+- **交付线（可并行）**：G2 依赖瘦身。

@@ -1,4 +1,4 @@
-"""把声明（SessionSpec / TaskSpec）装配成 SessionEngine（架构 §5.1 / platform §10）。
+﻿"""把声明（SessionSpec / TaskSpec）装配成 SessionEngine（架构 §5.1 / platform §10）。
 
 两个入口、一条构造路径：
 - `build(SessionSpec)`：声明式、受限会话（闸1 仅注入已解析单位的工具；闸3 allow_exec=False）。
@@ -21,7 +21,7 @@ from agentic_studio.core import TaskSpec
 from agentic_studio.core.unit import ExecutionMode, SessionSpec, UnitKind, UnitRegistry
 from agentic_studio.infra.session import SessionEngine
 
-DEFAULT_MODEL = "deepseek:deepseek-chat"
+DEFAULT_MODEL = "deepseek:deepseek-v4-flash"
 
 # 执行档严格度（取所挂功能里最严的一档来分派引擎，platform §8/§10）
 _STRICTNESS = {ExecutionMode.AUTONOMOUS: 0, ExecutionMode.GUARDED: 1, ExecutionMode.SCRIPTED: 2}
@@ -330,10 +330,12 @@ def build_chat_session(
     session_id: str = "chat",
     system_prompt: str | None = None,
     extra_tools: Sequence[Any] | None = None,
+    enable_web: bool = False,
 ) -> SessionEngine:
     """通用 runtime 对话会话——薄封装：构造 SessionSpec 并走统一 `build()`，不绑死 plugin。
 
-    历史入口，保持原签名；装配逻辑（围栏/挂载/执行档分派）全在 `build()`。
+    历史入口，保持原签名（`enable_web` 为默认关的新增项）；装配逻辑（围栏/挂载/执行档分派）
+    全在 `build()`。
     """
     spec = SessionSpec(
         session_id=session_id,
@@ -341,6 +343,7 @@ def build_chat_session(
         units=list(capabilities),
         model=model,
         corpus_dir=corpus_dir,
+        enable_web=enable_web,
     )
     return build(
         spec, skills_root=skills_root, extra_tools=extra_tools, system_prompt=system_prompt

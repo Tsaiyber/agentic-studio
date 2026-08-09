@@ -1,4 +1,4 @@
-"""决定性实验·派生计算：'Codex 式 LLM 自己算' vs '我们确定性计算'。
+﻿"""决定性实验·派生计算：'Codex 式 LLM 自己算' vs '我们确定性计算'。
 给 LLM 各市 4 指标的 2019/2024 值，让它算"变化率% = (2024-2019)/2019×100，2位小数"。
 转写(codex_diff_table)LLM 已证 0 错；这里测**算术派生**——除法在规模下是否出错。
 我们的 renderer 是确定性计算 → 恒 0 错。DSN 派生·打码·口令不打印。
@@ -22,7 +22,7 @@ from dotenv import load_dotenv  # noqa: E402
 from agentic_studio.infra.llm import get_chat_model  # noqa: E402
 
 _CFG = r"E:\WorkSpace\SmartCroplandAnalytics\backend\config.yaml"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 INDS = [("FARMLAND_AREA", "耕地面积"), ("PADDY_FIELD_AREA", "水田面积"),
         ("IRRIGATED_LAND_AREA", "水浇地面积"), ("DRY_LAND_AREA", "旱地面积")]
 SCALES = [3, 6, 12, 21]

@@ -26,12 +26,17 @@ class ModelInfo:
     # —— 最前沿模型配置（llm.resolve_model 据此装配，见 llm.py）——
     adaptive: bool = False  # True=省 temperature（Opus 4.8/Sonnet 5/Fable 5 传之会 400）
     #                         + adaptive thinking + output_config.effort（模型自决思考深度）
-    effort: str = ""        # 默认 effort（low/medium/high/xhigh/max）；空=不设。Haiku/旧 Sonnet 无
+    effort: str = ""        # 默认思考深度；空=不设。anthropic：output_config.effort
+    #                         （low/medium/high/xhigh/max）；deepseek v4：reasoning_effort
+    #                         （仅 low/high/max，空 → thinking 关闭）。Haiku/旧 Sonnet 无
 
 
 _M = ModelInfo
 # 2026-07 刷新到最前沿：Opus 4.8（1M ctx）/ Sonnet 5 / Haiku 4.5。adaptive 模型走 adaptive thinking
 # + effort（不再传 temperature）；成本为公开 $/Mtok。新模型 = 往 CATALOG 加一行。
+# 2026-08-09 DeepSeek 迁 V4：`deepseek-chat`(V3)/`deepseek-reasoner`(R1) 已从官方 /models 与
+# 定价页下线，替换为 v4-flash / v4-pro（均 1M ctx、384K 输出上限、原生 thinking 模式）。
+# 成本按官方定价页的 **cache-miss** 输入价（缓存命中价另低两个量级，估算不区分）。
 CATALOG: dict[str, ModelInfo] = {
     m.id: m
     for m in (
@@ -42,8 +47,10 @@ CATALOG: dict[str, ModelInfo] = {
         _M("anthropic:claude-haiku-4-5", "anthropic", "cheap", "ANTHROPIC_API_KEY",
            200_000, 1.0, 5.0),  # Haiku 4.5：不支持 effort/adaptive thinking，仍走 temperature
         _M("openai:gpt-4o", "openai", "mid", "OPENAI_API_KEY", 128_000, 2.5, 10.0),
-        _M("deepseek:deepseek-reasoner", "deepseek", "mid", "DEEPSEEK_API_KEY", 64_000, 0.55, 2.19),
-        _M("deepseek:deepseek-chat", "deepseek", "cheap", "DEEPSEEK_API_KEY", 64_000, 0.27, 1.10),
+        _M("deepseek:deepseek-v4-pro", "deepseek", "mid", "DEEPSEEK_API_KEY",
+           1_000_000, 0.435, 0.87, effort="high"),
+        _M("deepseek:deepseek-v4-flash", "deepseek", "cheap", "DEEPSEEK_API_KEY",
+           1_000_000, 0.14, 0.28, effort="low"),
     )
 }
 

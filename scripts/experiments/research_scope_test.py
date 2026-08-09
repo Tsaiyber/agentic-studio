@@ -1,4 +1,4 @@
-"""研究子环单 scope 端到端测（架构 §14.1）：给一个研究范围，跑 search→curate→verify→end，
+﻿"""研究子环单 scope 端到端测（架构 §14.1）：给一个研究范围，跑 search→curate→verify→end，
 看产出的精选证据是否相关、带 [node_id] 引用。验证 harness-1 式研究 agent 在真实语料上跑通。
 
 uv run python scripts/experiments/research_scope_test.py
@@ -25,7 +25,7 @@ from agentic_studio.infra.research.verify import Verifier  # noqa: E402
 CARDS = "E:/WorkSpace/堰塞湖专著/洪水预测篇/index/cards.json"
 ABSTRACTS = "E:/WorkSpace/堰塞湖专著/洪水预测篇/index/abstracts.json"
 SCOPE = "堰塞体溃决机理物理试验：上游来流量、库容、坝高、密实度、下游坡度、筑坝材料级配对溃口水位/流量/溃口宽度过程的影响"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 
 
 def main() -> None:

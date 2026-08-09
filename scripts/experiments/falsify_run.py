@@ -1,4 +1,4 @@
-"""E3 phase-2 受控 ablation：同一任务，确定性自纠护栏 ON vs OFF，活体跑 + 对照判读。
+﻿"""E3 phase-2 受控 ablation：同一任务，确定性自纠护栏 ON vs OFF，活体跑 + 对照判读。
 
 测的假设组件：写作微环的**确定性自纠护栏**（number_check 驱动的定向修复）是否降低交付物的
 保真失败（未着地数字）。number_check 始终测量并入队，guardrail 只控制是否**修复**——故 OFF
@@ -28,7 +28,7 @@ from agentic_studio.eval import (  # noqa: E402
 from agentic_studio.workflows.grounded_brief import run_brief  # noqa: E402
 
 PLUGIN = "agentic_studio/skills/cropland-spatiotemporal"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 SCOPE = {"regions": ["四川省"], "sections": ["1", "4"], "breakdown": False}  # §1+§4（含派生数字）
 _CFG = r"E:\WorkSpace\SmartCroplandAnalytics\backend\config.yaml"
 

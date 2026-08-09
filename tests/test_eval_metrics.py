@@ -1,4 +1,4 @@
-"""E3 证伪实验度量层（agentic_studio/eval）—— 确定性单测，合成产物，无 LLM。"""
+﻿"""E3 证伪实验度量层（agentic_studio/eval）—— 确定性单测，合成产物，无 LLM。"""
 
 import json
 
@@ -43,7 +43,7 @@ def test_burden_from_artifacts():
 
 
 def test_metrics_from_artifacts_with_trajectory():
-    bs = {"label": "四川", "run": {"model": "deepseek:deepseek-chat"}, "sections": _SECTIONS}
+    bs = {"label": "四川", "run": {"model": "deepseek:deepseek-v4-flash"}, "sections": _SECTIONS}
     traj = [
         {"role": "user", "text": "写"},
         {"role": "assistant", "text": "好", "tools": [
@@ -52,7 +52,7 @@ def test_metrics_from_artifacts_with_trajectory():
         ]},
     ]
     m = metrics_from_artifacts(bs, _JUDGMENTS, traj)
-    assert m.label == "四川" and m.model == "deepseek:deepseek-chat"
+    assert m.label == "四川" and m.model == "deepseek:deepseek-v4-flash"
     assert m.faithfulness_failures == 2          # contradiction(1) + ungrounded(1) + dangling(0)
     assert m.burden.turns == 1 and m.burden.tool_calls == 2 and m.burden.tool_errors == 1
 

@@ -1,4 +1,4 @@
-"""实验①-MC（更高复杂度：6 城市对比 × §1+§4）：护栏 ON vs OFF，N=3。
+﻿"""实验①-MC（更高复杂度：6 城市对比 × §1+§4）：护栏 ON vs OFF，N=3。
 多城市对比 = 数百个数字要各自着地、且极易张冠李戴（城市A的值安到城市B）——
 Codex 式"LLM 自己写数"在此最易翻车，我们的 grounding 机制最该显威。
 验证"复杂度↑→ 我们 vs Codex 差距↑"。DSN 派生·打码·口令不打印。
@@ -21,7 +21,7 @@ from dotenv import load_dotenv  # noqa: E402
 from agentic_studio.workflows.grounded_brief import run_brief  # noqa: E402
 
 PLUGIN = "agentic_studio/skills/cropland-spatiotemporal"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 CITIES = ["成都市", "德阳市", "达州市", "广安市", "乐山市", "凉山彝族自治州"]
 SCOPE = {"regions": CITIES, "sections": ["1", "4"], "breakdown": False}
 _CFG = r"E:\WorkSpace\SmartCroplandAnalytics\backend\config.yaml"

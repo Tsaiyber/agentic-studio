@@ -1,4 +1,4 @@
-"""写作微环测（架构 §6/§8）：给一节规格 + 证据，跑 compose→measure→expand→cite-check→判断队列。
+﻿"""写作微环测（架构 §6/§8）：给一节规格 + 证据，跑 compose→measure→expand→cite-check→判断队列。
 含 count_words / cite_check 纯单测（确定性自检）。证据为测试 fixture（验机制，非事实准确性）。
 
 uv run python scripts/experiments/write_section_test.py
@@ -20,7 +20,7 @@ for _s in (sys.stdout, sys.stderr):
 
 from agentic_studio.infra.writing import cite_check, count_words, write_section  # noqa: E402
 
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 
 SECTION = {
     "id": "3.2",

@@ -23,6 +23,9 @@ agent = [
     "langchain",
     "langchain-anthropic",
     "langchain-openai",
+    # DeepSeek 专用包：ChatOpenAI 明文不解析第三方非标响应字段（reasoning_content 直接丢），
+    # langchain 官方指引即换用 ChatDeepSeek。零传递依赖（全在 langchain-openai 树里）。
+    "langchain-deepseek",
     "langchain-tavily",
 ]
 vfs = ["mirage-ai"]
@@ -32,17 +35,14 @@ pg = [
 ]
 doc = ["docling"]
 viz = ["matplotlib>=3.8", "seaborn>=0.13"]  # 简报图表（PNG 确定性渲染、不经 LLM；seaborn 主题/配色）
-desktop = ["fastapi>=0.115", "uvicorn[standard]>=0.30", "websockets>=13", "python-multipart>=0.0.9"]  # 引擎 API（Tauri 壳 ↔ Python 引擎；REST+WS+文件上传）
-ui = ["ag-ui-protocol>=0.1"]  # AG-UI 协议端点（/agui SSE）；前端走 CopilotKit/AG-UI（标准 agent↔UI 协议）
 embed = ["sentence-transformers>=3.0", "torch", "numpy>=1.26"]  # bge-m3 跨语言语义检索（§9）；torch 直列以便走 cu128 源
 geo = ["pyogrio>=0.10", "shapely>=2.0"]  # 读 shapefile(.shp)：pyogrio(GDAL C 核高性能读) + shapely(WKB→几何)
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
-package = ["pyinstaller>=6"]  # 把引擎 sidecar 打成 exe（见 packaging/engine.spec、docs/packaging.md）
 
 # PEP 735 依赖组：`app` = 引擎本地跑起来要的全套 extra（自引用本项目 + extras，不重复列）。
 # 配合 [tool.uv] default-groups=["app"] → 原生 uv sync/uv run 默认带上。
 [dependency-groups]
-app = ["agentic-studio[agent,vfs,pg,desktop,ui,geo,viz]"]
+app = ["agentic-studio[agent,vfs,pg,geo,viz]"]
 
 [project.scripts]
 agentic-studio = "agentic_studio.cli:app"
@@ -63,7 +63,7 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.ruff.lint.flake8-bugbear]
 # typer 惯用法：Option/Argument 作为参数默认值是 typer 的正常用法，非 B008 误用。
-extend-immutable-calls = ["typer.Option", "typer.Argument", "fastapi.File"]
+extend-immutable-calls = ["typer.Option", "typer.Argument"]
 
 [tool.uv]
 # 原生 uv：default-groups 让 `uv sync` / `uv run agentic-studio serve` 默认带上引擎全套，

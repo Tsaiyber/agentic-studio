@@ -1,4 +1,4 @@
-"""学习闭环：消费 E1 轨迹产度量（eval/metrics：trajectory_digest + usage 汇总）。"""
+﻿"""学习闭环：消费 E1 轨迹产度量（eval/metrics：trajectory_digest + usage 汇总）。"""
 
 import json
 
@@ -15,7 +15,8 @@ def _steps() -> list[dict]:
         {"index": 1, "role": "assistant", "text": "好",
          "tools": [{"name": "run_sql", "is_error": False},
                    {"name": "run_sql", "is_error": True}],
-         "usage": {"model": "deepseek:deepseek-chat", "input": 200, "output": 80, "cost": 0.0001}},
+         "usage": {"model": "deepseek:deepseek-v4-flash", "input": 200, "output": 80,
+                   "cost": 0.0001}},
         {"index": 2, "role": "assistant", "text": "完成",
          "tools": [{"name": "read_file", "is_error": False}],
          "usage": {"input": 100, "output": 40, "cost": 0.00005}},

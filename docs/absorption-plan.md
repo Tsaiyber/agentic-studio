@@ -2,6 +2,9 @@
 
 > 2026-06-28 · 分支 `feat/desktop-app` · 承接「对标最新实现 → 定需求 → 调研克隆 5 参考」之后的落地规划。
 > 配套：`roadmap.md`(总待建)、`validation-experiments.md`(护城河实证)、`architecture.md`(双轴脊柱)。
+>
+> **2026-08-09 更新**：UI 线（桌面壳 / 前端 / 引擎 HTTP API / AG-UI 接线）已整体移除。
+> 本文中涉及「前端渲染层」「server 接线」的落点已失效，相关项按纯 CLI 形态重新界定。
 
 ## 0. 判断坐标（先对齐哲学，再谈吸收）
 
@@ -89,7 +92,7 @@ PydanticAI 对齐到"几乎是我们但更成熟"，曾在三者间权衡：
 - C. 整体迁移——省手搓但迁移成本高 + 受其约束。
 
 **B 的落地边界（采纳=加法、可回退；不动引擎核心）**：
-- **保留不换**：deepagents 引擎、AG-UI `/agui` 接线、unit 注册表、Mirage VFS、确定性出图链路。**不**用 PydanticAI 的 Agent harness 取代 deepagents。
+- **保留不换**：deepagents 引擎、unit 注册表、Mirage VFS、确定性出图链路。**不**用 PydanticAI 的 Agent harness 取代 deepagents。
 - **借设计（落在 P2）**：读 PydanticAI `capabilities`/`harness` 源码，把我们的 capability 重构成"更干净的可组合单元"（带 hooks/instructions/model 设置）——**借形不照搬代码**。
 - **可单点采纳的组件**：①其 **eval**（系统化回归我们的护城河指标，呼应 `validation-experiments`）；②**durable** 语义参考——但 durable 仍按 P3「借语义、不引 Postgres」在我们 SQLite 上实现。
 - **红线**：不为"对齐 PydanticAI"而改动引擎核心；任何引入须独立可关、可回退。
@@ -111,6 +114,6 @@ PydanticAI 对齐到"几乎是我们但更成熟"，曾在三者间权衡：
 2. ~~P1 上下文管理~~ → ✅ **已由 deepagents 默认覆盖**（见 §2/P1），仅"按需 tune"deferred。
 3. **P2 PydanticAI 镜照** → ✅ **study 完成**（`p2-pydantic-ai-study.md`）；refactor 项按反过度抽象纪律
    择机（现 middleware 仅 2 个、手排即可），不算未完。
-4. **P3 swarm 持久化 run** ←【剩余唯一实质 build】借 DBOS 语义、SQLite 上做。依赖 swarm server 接线
-   （[[multi-agent-swarm]] 剩项），体量中-高，建议单独聚焦 + 定范围。
+4. **P3 swarm 持久化 run** ←【剩余唯一实质 build】借 DBOS 语义、SQLite 上做。体量中-高，
+   建议单独聚焦 + 定范围。
 5. Later：MiniCheck / 非结构化 grounding。

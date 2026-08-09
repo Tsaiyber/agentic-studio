@@ -18,7 +18,7 @@ from langchain_core.messages import ToolMessage
 
 # approver(tool_name, args) -> bool（True=放行）。
 Approver = Callable[[str, dict], bool]
-# emitter(req_id, name, args)：发 approval_request 供前端裁决。
+# emitter(req_id, name, args)：发 approval_request 供外部裁决方（宿主/调用方）处理。
 Emitter = Callable[[str, str, dict], None]
 
 
@@ -26,9 +26,9 @@ class ApprovalGate:
     """按会话持有：哪些工具要审 + 当前回合的裁决通道（approver/emitter，可热插拔，不必重建 agent）。
 
     两条裁决通道：
-    - **emitter（/agui HITL 往返）**：decide 命中 gated → 发 approval_request，**阻塞等前端裁决**；
+    - **emitter（异步 HITL 往返）**：decide 命中 gated → 发 approval_request，**阻塞等外部裁决**；
       120s 超时 → deny（fail-safe：任一环坏也不永久挂，失败即安全）。
-    - **approver（WS 同步回调）**：旧路径，兼容保留。
+    - **approver（同步回调）**：旧路径，兼容保留。
     """
 
     def __init__(self, gated_tools: set[str] | None = None) -> None:
@@ -44,7 +44,7 @@ class ApprovalGate:
         self._approver = approver
 
     def set_emitter(self, emitter: Emitter | None) -> None:
-        """接 /agui HITL：由 aprompt 把「推事件到 SSE 流」的回调注入（回合间可清）。"""
+        """接异步 HITL：由调用方把「推事件给裁决方」的回调注入（回合间可清）。"""
         self._emitter = emitter
 
     def decide(self, tool_name: str, args: dict) -> bool:
@@ -52,7 +52,7 @@ class ApprovalGate:
         if "*" not in self.gated_tools and tool_name not in self.gated_tools:
             return True  # 未标记需审 → 放行
         if self._emitter is not None:
-            # /agui HITL：发请求 + 阻塞等前端裁决；120s 超时 → deny（fail-safe，不永久挂）。
+            # 异步 HITL：发请求 + 阻塞等外部裁决；120s 超时 → deny（fail-safe，不永久挂）。
             req_id = self._next_id()
             ev = threading.Event()
             with self._lock:
@@ -67,7 +67,7 @@ class ApprovalGate:
         return True  # 没接 UI（裸调试/CLI）→ 不拦，避免卡死
 
     def resolve(self, req_id: str, ok: bool) -> bool:
-        """前端裁决一个待决请求（ok=放行）。返回是否命中（防重复/过期 req_id）。"""
+        """外部裁决一个待决请求（ok=放行）。返回是否命中（防重复/过期 req_id）。"""
         with self._lock:
             p = self._pending.get(req_id)
             if p is None:

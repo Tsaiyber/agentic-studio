@@ -1,4 +1,4 @@
-"""对话 demo（裸 langgraph 外壳）：/grounded-writing @plugin 意图 → scope → 执行 → 诚实无数据。
+﻿"""对话 demo（裸 langgraph 外壳）：/grounded-writing @plugin 意图 → scope → 执行 → 诚实无数据。
 
 会话**不绑定 plugin**：薄 runtime 系统提示 + list_skills/launch_skill + gw_* 能力工具。
   PYTHONUTF8=1 uv run --extra pg --extra viz python scripts/experiments/cropland_agent_test.py
@@ -18,7 +18,7 @@ from agentic_studio.workflows.chat_runtime import build_react_agent  # noqa: E40
 
 SKILLS = "agentic_studio/skills"
 WORKSPACE = ".cache/cropland_agent"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 
 
 def say(agent, cfg, msg: str) -> None:

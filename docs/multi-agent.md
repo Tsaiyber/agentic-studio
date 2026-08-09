@@ -35,7 +35,7 @@
 - deepagents 落地：一个 `AgentMiddleware.before_model` 钩子（即注入点 D）——每次模型调用前排空本 session 的 inbox，将 DM、计划更新、lifecycle 通知、用户注入追加进 messages。
 - 同一机制服务三类用途：agent 间通信投递、判断队列的 GATE② 注入、以及工具人审闸（替代“阻塞工作线程”的早期实现）。
 
-### 2.2 agent 运行期注册表（由 server 持有）
+### 2.2 agent 运行期注册表（由 SwarmRuntime 持有）
 
 引擎中维护一张活动 agent 表：`session_id` 映射到 `{parent/coordinator id, depth, swarm_id, lifecycle, inbox}`。
 
@@ -101,7 +101,7 @@ DM、broadcast、channel、共享 context key 全部经 §2.1 的软中断投递
 
 全程未改动 B（确定性 fanout）；swarm 将其作为有界工具嵌套调用。合计约 80 单测加 4 项 live 实测，全部通过。
 
-待接线项（非算法层）：将 swarm 接入 server 的 REST / WS（`server/app.py`），使桌面应用可启动 swarm（CLI 已打通）；autonomous 普通会话默认注入 swarm 工具（`build_chat_session` 已支持 `extra_tools`，仅缺开关）。
+待接线项（非算法层）：autonomous 普通会话默认注入 swarm 工具（`build_chat_session` 已支持 `extra_tools`，仅缺开关）。swarm 的唯一入口为 `cli swarm`。
 
 ---
 

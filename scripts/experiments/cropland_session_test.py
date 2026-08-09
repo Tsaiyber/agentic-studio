@@ -1,4 +1,4 @@
-"""统一 workspace demo（通用 chat runtime）：薄系统提示 + 能力按列表注入 + /能力 @plugin 约定。
+﻿"""统一 workspace demo（通用 chat runtime）：薄系统提示 + 能力按列表注入 + /能力 @plugin 约定。
 
 会话不绑定任何 plugin：/skills 挂全部 skill（能力+领域），agent 按消息约定自行拉起；
 产物落 VFS /manuscript.md、/evidence/，agent 经文件工具读产物再汇报（read-from-artifact）。
@@ -22,7 +22,7 @@ from agentic_studio.session import build_chat_session  # noqa: E402
 SKILLS = "agentic_studio/skills"
 WORKSPACE = str(Path.cwd() / ".cache" / "cropland_session")
 CORPUS = "E:/WorkSpace/SmartCroplandAnalytics/deepresearch/test_docs"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 
 
 def stream(sess, msg: str) -> None:

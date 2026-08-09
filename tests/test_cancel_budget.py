@@ -1,4 +1,4 @@
-"""真停止（取消令牌 + 两个安全点 + 断流自动取消）与预算闸 —— 确定性单测，不需 LLM。
+﻿"""真停止（取消令牌 + 两个安全点 + 断流自动取消）与预算闸 —— 确定性单测，不需 LLM。
 
 回归的是一个真 bug：此前前端 abort 只断 SSE，工作线程仍把整回合跑完（继续烧 token、
 继续写工作区、结果仍落 checkpointer）。这里锁住"消费方离场 → 工作线程真停"。
@@ -150,7 +150,7 @@ def test_cancel_propagates_through_real_langgraph(tmp_path, monkeypatch):
     s = DeepAgentsSession(
         session_id="cancel-live",
         workspace_root=str(tmp_path),
-        model="deepseek:deepseek-chat",
+        model="deepseek:deepseek-v4-flash",
         tools=[],
         allow_exec=False,
         record_trajectory=False,

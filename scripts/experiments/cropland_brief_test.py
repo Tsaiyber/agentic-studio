@@ -1,4 +1,4 @@
-"""端到端：耕地时空演变 plugin → grounded-write 简报（大纲 + scope schema + 安全取数）。
+﻿"""端到端：耕地时空演变 plugin → grounded-write 简报（大纲 + scope schema + 安全取数）。
 
 跑法（需 DEEPSEEK_API_KEY、可达的 smart_cropland_analytics 库；DSN 经 env CROPLAND_DSN；
 plugin 声明了图表 → 需要 viz extra）：
@@ -23,7 +23,7 @@ from agentic_studio.workflows.grounded_brief import run_brief  # noqa: E402
 
 PLUGIN = "agentic_studio/skills/cropland-spatiotemporal"
 WORKSPACE = ".cache/cropland_brief"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 
 
 def main() -> None:

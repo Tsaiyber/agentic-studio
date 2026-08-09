@@ -1,4 +1,4 @@
-"""功能承载契约(harness.md §6/§7)—— 平台承载功能的统一声明 + 注册表。
+﻿"""功能承载契约(harness.md §6/§7)—— 平台承载功能的统一声明 + 注册表。
 
 平台对外的承载单位是**功能(Unit)**:capability / workflow / plugin 共用一份 `UnitManifest`,
 以 `kind` 区分。这替掉历史上两套机制(`core.workflow.WorkflowRegistry` 与
@@ -80,7 +80,7 @@ class SessionSpec(BaseModel):
     workspace_root: str
     units: list[str] = Field(default_factory=list)               # 挂哪些功能单位(名)
     plugins: list[str] = Field(default_factory=list)             # 挂哪些 plugin(领域)
-    model: str = "deepseek:deepseek-chat"
+    model: str = "deepseek:deepseek-v4-flash"
     db_specs: list[tuple[str, str]] = Field(default_factory=list)  # (alias, dsn)
     corpus_dir: str | None = None
     mounts: dict[str, str] = Field(default_factory=dict)  # 额外只读挂载：前缀→宿主路径（热加载）

@@ -1,4 +1,4 @@
-"""功能承载契约 + 注册表(harness.md §6/§7)。"""
+﻿"""功能承载契约 + 注册表(harness.md §6/§7)。"""
 
 import pytest
 
@@ -56,7 +56,7 @@ def test_registry_unknown_raises():
 def test_session_spec_defaults_and_roundtrip():
     s = SessionSpec(session_id="studio", workspace_root="/ws",
                     units=["grounded-writing", "metric-query"], created="2026-06-21")
-    assert s.model == "deepseek:deepseek-chat" and s.enable_web is False
+    assert s.model == "deepseek:deepseek-v4-flash" and s.enable_web is False
     assert SessionSpec.model_validate(s.model_dump()) == s
 
 

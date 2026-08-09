@@ -1,4 +1,4 @@
-"""E3 phase-2 第三领域 ablation：长江水利史 md 长文（用户语料），护栏 ON vs OFF。
+﻿"""E3 phase-2 第三领域 ablation：长江水利史 md 长文（用户语料），护栏 ON vs OFF。
 
 设计同 corpus 版（research-once-write-twice，完美隔离护栏）。MdNodeSearcher 首次会全量 embed
 （16MB、13 本大书 → 千级节点，~数分钟），之后按 tag 缓存 md_changjiang_*.npz。选数字密集的
@@ -34,7 +34,7 @@ from agentic_studio.infra.writing import write_section  # noqa: E402
 # 全量 16MB 语料 fresh embed 在本机内存受限（~2h、thrashing）；改子集到单本最数字密集的书
 # 《长江流域的水坝和船闸》(0.57MB) —— 水坝/船闸工程参数（坝高/库容/尺寸/通过量）最可能触发数字护栏。
 DOCS = "E:/WorkSpace/heritage/长江/长江水利/md/长江流域的水坝和船闸"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 
 SECTIONS = [
     {"id": "1", "title": "长江流域代表性水坝的规模与技术参数",

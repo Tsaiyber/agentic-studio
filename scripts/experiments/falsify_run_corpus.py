@@ -1,4 +1,4 @@
-"""E3 phase-2 跨领域 ablation：corpus 路径（堰塞湖洪水预测语料）护栏 ON vs OFF。
+﻿"""E3 phase-2 跨领域 ablation：corpus 路径（堰塞湖洪水预测语料）护栏 ON vs OFF。
 
 设计比 cropland 更紧：每节**研究一次**得到固定证据，再用同一份证据 write_section **两遍**
 （guardrail ON/OFF），故除护栏外完全相同——完美隔离确定性自纠护栏的因果作用。verifier 仅用于
@@ -35,7 +35,7 @@ from agentic_studio.infra.writing import write_section  # noqa: E402
 CARDS = "E:/WorkSpace/堰塞湖基金-专著/洪水预测篇/index/cards.json"
 ABSTRACTS = "E:/WorkSpace/堰塞湖基金-专著/洪水预测篇/index/abstracts.json"
 CACHE = ".cache/embed/research_corpus.npz"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 
 SECTIONS = [
     {"id": "3.2", "title": "堰塞体溃决机理物理试验",

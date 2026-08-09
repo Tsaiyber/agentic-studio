@@ -104,6 +104,3 @@ temp/
 
 # ─── 根目录一次性冒烟脚本 ──────────────────────────────────────────
 /_smoke_embed.py
-
-# ─── Tauri 打包：引擎 sidecar 二进制（110MB，由 packaging/dist 拷入，可重建）──
-/desktop/src-tauri/binaries/

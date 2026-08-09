@@ -1,4 +1,4 @@
-"""规模测：2568 篇洪水语料上的递归 fan-out（架构 §7）。广任务 → 递归拆（广度均分预算）
+﻿"""规模测：2568 篇洪水语料上的递归 fan-out（架构 §7）。广任务 → 递归拆（广度均分预算）
 → 并行多 agent 研究 → 确定性合并 → 大共享证据池。看叶子数/池规模/bridge/墙钟。
 
 uv run python scripts/experiments/fanout_scale_test.py
@@ -27,7 +27,7 @@ from agentic_studio.infra.research.verify import Verifier  # noqa: E402
 
 CARDS = "E:/WorkSpace/堰塞湖专著/洪水预测篇/index/cards.json"
 ABSTRACTS = "E:/WorkSpace/堰塞湖专著/洪水预测篇/index/abstracts.json"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 TASK = "堰塞湖溃决洪水预测：溃决机理与物理试验、溃口流量过程预测（经验/简化/水沙耦合模型）、溃决洪水沿程演进与实时预报"
 
 

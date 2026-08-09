@@ -1,4 +1,4 @@
-"""全文源 v0 测（架构 §13.1/§8）：节点级 md 书 → 研究→写作→in-loop verify（对真实节全文）。
+﻿"""全文源 v0 测（架构 §13.1/§8）：节点级 md 书 → 研究→写作→in-loop verify（对真实节全文）。
 对比"摘要源"那轮，看 verify 是否更精准（队列不再因源太薄而过报）。
 
 uv run python scripts/experiments/md_v0_test.py
@@ -23,7 +23,7 @@ from agentic_studio.infra.research.verify import Verifier  # noqa: E402
 from agentic_studio.workflows.grounded_write import generate_v0  # noqa: E402
 
 DOCS = "E:/Project/Tsaiyber/Agent Cutting-Edge R&D/agentic-research/test"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 WS = ".cache/md_v0_test"
 
 SECTIONS = [

@@ -1,4 +1,4 @@
-"""观测/成本闭环：catalog.estimate_cost + TrajectoryRecorder 记录回合 usage/成本。"""
+﻿"""观测/成本闭环：catalog.estimate_cost + TrajectoryRecorder 记录回合 usage/成本。"""
 
 import json
 
@@ -8,8 +8,8 @@ from agentic_studio.infra.trajectory import TrajectoryRecorder
 
 
 def test_estimate_cost():
-    # deepseek-chat：in 0.27 / out 1.10 $/Mtok
-    assert catalog.estimate_cost("deepseek:deepseek-chat", 1_000_000, 1_000_000) == round(1.37, 6)
+    # deepseek-v4-flash：in 0.14 / out 0.28 $/Mtok（cache-miss 输入价）
+    assert catalog.estimate_cost("deepseek:deepseek-v4-flash", 1_000_000, 1_000_000) == 0.42
     # anthropic opus 4.8：in 5 / out 25
     assert catalog.estimate_cost("anthropic:claude-opus-4-8", 2_000_000, 0) == 10.0
     assert catalog.estimate_cost("anthropic:claude-opus-4-8", 0, 1_000_000) == 25.0
@@ -22,7 +22,7 @@ def test_trajectory_records_turn_usage(tmp_path):
     rec.record_user("你好")
     rec.consume(SessionEvent(type="turn_start"))
     rec.consume(SessionEvent(type="text_delta", text="回答"))
-    usage = {"model": "deepseek:deepseek-chat", "input": 100, "output": 50, "cost": 0.000082}
+    usage = {"model": "deepseek:deepseek-v4-flash", "input": 100, "output": 50, "cost": 0.000082}
     rec.consume(SessionEvent(type="usage", data=usage))
     rec.consume(SessionEvent(type="agent_end"))
 

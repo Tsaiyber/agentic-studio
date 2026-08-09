@@ -1,4 +1,4 @@
-"""决定性实验：'Codex 式 LLM 自己拼表' vs '我们确定性渲染器'，随表规模看抄写错误。
+﻿"""决定性实验：'Codex 式 LLM 自己拼表' vs '我们确定性渲染器'，随表规模看抄写错误。
 LLM 从打乱的数据记录拼一张 N 城市×4指标×2年 的对比表；表越大、转写单元格越多 → 抄错越多。
 我们的确定性渲染器数据直出 → 恒 0 错（按构造）。量化"Codex 缺确定性表格"在高复杂度的代价。
 DSN 派生·打码·口令不打印。
@@ -23,7 +23,7 @@ from dotenv import load_dotenv  # noqa: E402
 from agentic_studio.infra.llm import get_chat_model  # noqa: E402
 
 _CFG = r"E:\WorkSpace\SmartCroplandAnalytics\backend\config.yaml"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 INDS = [("FARMLAND_AREA", "耕地面积"), ("PADDY_FIELD_AREA", "水田面积"),
         ("IRRIGATED_LAND_AREA", "水浇地面积"), ("DRY_LAND_AREA", "旱地面积")]
 YEARS = [2019, 2024]

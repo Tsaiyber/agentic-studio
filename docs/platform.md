@@ -1,8 +1,8 @@
-# 平台：功能承载机制
+﻿# 平台：功能承载机制
 
 本文记录 agentic-studio 通用 runtime / harness 的平台设计：一个领域无关的平台如何承载功能（capability / workflow / plugin），涵盖系统骨架、统一契约与注册表、组合与领域派生、执行模式与权限、横切服务。
 
-文档关系：[architecture.md](architecture.md) 论述设计依据（地基与不变量）；本文论述平台的功能承载机制；[engineering.md](engineering.md) 给出各机制的实现位置；[roadmap.md](roadmap.md) 汇总待建项；[open-questions.md](open-questions.md) 放悬而未决的务虚/概念/战略讨论（未落定、想清楚了再迁入上面四份）；[ui-plan.md](ui-plan.md) 桌面 UI 的设计/构建规划（已定决策 + 待定 + 构建阶段）；[ui-design.md](ui-design.md) 博采众长后的 UI 交互设计 + 生态协议判断（参考 palot/cherry/goose/codex/ag-ui）；[ui-build-plan.md](ui-build-plan.md) 把 ui-design 落成可执行的构建计划（阶段/文件/验收/前后端依赖）；[codex-gap-analysis.md](codex-gap-analysis.md) 对标 OpenAI Codex 的模块/功能差距（已有/该补/不做/我们的优势）；[validation-experiments.md](validation-experiments.md) 用本机 cropland 数据让"特色"（组合代数/swarm/grounding）自证的消融实验设计（含数据路径）。
+文档关系：[architecture.md](architecture.md) 论述设计依据（地基与不变量）；本文论述平台的功能承载机制；[engineering.md](engineering.md) 给出各机制的实现位置；[roadmap.md](roadmap.md) 汇总待建项；[open-questions.md](open-questions.md) 放悬而未决的务虚/概念/战略讨论（未落定、想清楚了再迁入上面四份）；[codex-gap-analysis.md](codex-gap-analysis.md) 对标 OpenAI Codex 的模块/功能差距（已有/该补/不做/我们的优势）；[validation-experiments.md](validation-experiments.md) 用本机 cropland 数据让"特色"（组合代数/swarm/grounding）自证的消融实验设计（含数据路径）。
 
 范围边界：本文仅论述平台。单个功能内部如何实现、如何保证质量（grounding、保真、判断队列）属于功能自身的职责，与平台正交（见 architecture.md §5）。
 
@@ -66,7 +66,7 @@ workflow 不是单一实体，而是“任务模式骨架 × 领域填充”的�
 | 确定性来源 ＼ 并发形态 | 单 agent | 确定性 fanout | 动态 swarm |
 |---|---|---|---|
 | **声明式**（有 plugin → scripted/guarded） | `grounded-write @cropland` ✅（capability+workflow：`run_brief` 逐节取数写作，guarded 档）；`metric-query` db 工具 ✅ | 节级并行写作 ✅（`run_brief` ThreadPool）；figures/tables 确定性渲染 ✅ | ○ scripted swarm 无消费者（`build` 见 scripted→NotImplementedError，纪律 8 不预建） |
-| **涌现式**（无 plugin → autonomous） | `chat`/`write`/`repl` 会话 ✅（capability 工具自治） | `deepresearch` ✅（workflow：agent 自主 research fanout，已验 2568 篇） | `cli swarm` + `POST /swarm` ✅（coordinator 自主 spawn 子 agent，C2） |
+| **涌现式**（无 plugin → autonomous） | `chat`/`write`/`repl` 会话 ✅（capability 工具自治） | `deepresearch` ✅（workflow：agent 自主 research fanout，已验 2568 篇） | `cli swarm` ✅（coordinator 自主 spawn 子 agent） |
 
 读法与边界：
 - **格内是承载**（capability / workflow）；**tool** 是 capability 的内部构件，不单独占格（不变量 9）。
@@ -213,7 +213,7 @@ class SessionSpec(BaseModel):
     workspace_root: str
     units: list[str] = []        # 挂载哪些功能单位
     plugins: list[str] = []      # 挂载哪些 plugin（领域）
-    model: str = "deepseek:deepseek-chat"
+    model: str = "deepseek:deepseek-v4-flash"
     db_specs: list[tuple[str, str]] = []   # (alias, dsn)
     corpus_dir: str | None = None
     enable_web: bool = False
@@ -237,7 +237,7 @@ class SessionSpec(BaseModel):
 
 - 承载与契约：能力可见性纪律落地、plugin 与 workflow 的绑定契约、运行期动态编排多个 plugin。
 - workflow 骨架：数据计算骨架与受控计算 sandbox、计算 grounding。
-- 执行：`execution_mode` 的 guarded / scripted 真实 enforcement、swarm 接入 server、autonomous 会话默认注入 swarm 工具。
+- 执行：`execution_mode` 的 guarded / scripted 真实 enforcement、autonomous 会话默认注入 swarm 工具。
 - 生态：MCP-backed capability adapter（将外部 MCP server 包装为 UnitManifest 挂入注册表）。
 - 学习与评测基础设施：trajectory recorder（结构化决策轨迹）、评测与监控层、核心假设的证伪实验。
 - 装配与持久化：`build(SessionSpec)` 全装配、分层记忆统一接口。

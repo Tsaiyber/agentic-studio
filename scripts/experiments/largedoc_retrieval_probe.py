@@ -1,4 +1,4 @@
-"""实验②：大文档分层检索探针（de-risk ADR §13/§14 的"大文档=子语料"分形索引）。
+﻿"""实验②：大文档分层检索探针（de-risk ADR §13/§14 的"大文档=子语料"分形索引）。
 
 问题：当参考是大文档（书稿，几十万字）时，doc-level 一篇一向量太粗、读整篇爆上下文。
 办法：把文档按标题切成"节"（叶节点），跨所有文档汇成一个节点池，**节点级 Hop-0 召回**。
@@ -13,7 +13,7 @@ ground truth（自监督）：抽 S 个节，让 LLM 为每个节生成一个**�
 仅对超长节按字数切窗（embedding 上限所需，非语义分块）。
 
 用法：
-  uv run python scripts/experiments/largedoc_retrieval_probe.py --queries 40 --model deepseek:deepseek-chat
+  uv run python scripts/experiments/largedoc_retrieval_probe.py --queries 40 --model deepseek:deepseek-v4-flash
 """
 
 from __future__ import annotations
@@ -141,7 +141,7 @@ def mrr(ranks: list[int]) -> float:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--queries", type=int, default=40)
-    ap.add_argument("--model", default="deepseek:deepseek-chat")
+    ap.add_argument("--model", default="deepseek:deepseek-v4-flash")
     ap.add_argument("--docs", default=DOCS_DIR)
     args = ap.parse_args()
     load_dotenv()

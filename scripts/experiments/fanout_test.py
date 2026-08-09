@@ -1,4 +1,4 @@
-"""递归 fan-out 测（架构 §7）：广任务 → 递归拆（fanout 的 fanout，深度封顶）→ 并行叶子研究
+﻿"""递归 fan-out 测（架构 §7）：广任务 → 递归拆（fanout 的 fanout，深度封顶）→ 并行叶子研究
 → 分层确定性 merge → 共享证据池。看结构、并发、bridge（多 scope 命中）、耗时。
 
 uv run python scripts/experiments/fanout_test.py
@@ -25,7 +25,7 @@ from agentic_studio.infra.research.state import _IMP_RANK  # noqa: E402
 from agentic_studio.infra.research.verify import Verifier  # noqa: E402
 
 DOCS = "E:/Project/Tsaiyber/Agent Cutting-Edge R&D/agentic-research/test"
-MODEL = "deepseek:deepseek-chat"
+MODEL = "deepseek:deepseek-v4-flash"
 TASK = "三峡库区水文化资源的构成、代表性遗产、价值与保护利用现状"
 
 

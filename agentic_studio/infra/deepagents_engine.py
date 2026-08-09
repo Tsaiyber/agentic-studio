@@ -157,7 +157,7 @@ class DeepAgentsSession:
         self._spent_usd = 0.0
         # 工具人审闸：常驻中间件，默认透明（gated_tools 空时全放行）；UI 按回合设 approver/emitter。
         self.approval_gate = ApprovalGate()
-        if os.environ.get("AS_APPROVAL"):   # 审批模式（默认 off）：审一切工具，走 /agui HITL 往返
+        if os.environ.get("AS_APPROVAL"):   # 审批模式（默认 off）：审一切工具，走异步 HITL 往返
             self.approval_gate.gated_tools = {"*"}
         # 上下文管理（context engineering，harness runtime 前沿）：
         # - deepagents 默认 SummarizationMiddleware（窗口 0.85 时摘要历史 + tool-args 截断）——保留。
@@ -362,7 +362,7 @@ class DeepAgentsSession:
         queue: asyncio.Queue = asyncio.Queue()
         done = object()
 
-        # HITL：审闸命中 gated 工具时经此把 approval_request 推进 SSE 流（前端渲权限卡）。
+        # HITL：审闸命中 gated 工具时经此把 approval_request 推进事件流（由消费方裁决）。
         gate = getattr(self, "approval_gate", None)
 
         def _emit_approval(req_id: str, name: str, args: dict) -> None:
