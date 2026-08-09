@@ -1,6 +1,6 @@
 # agentic-studio
 
-面向文档生产的 agent runtime / harness —— 一个领域无关的会话平台，承载可插拔的 capability / workflow / plugin。
+**领域无关的 agent runtime / harness** —— 用正确的抽象，让有限的人类判断操控尽可能大的任务复杂度。
 
 ![Version](https://img.shields.io/badge/Version-0.1.0-green.svg)
 ![Python](https://img.shields.io/badge/Python-3.12+-blue.svg?logo=python&logoColor=white)
@@ -9,24 +9,49 @@
 
 ---
 
-## 📖 项目概述
+## 📖 核心理念
 
-agentic-studio 把「一个会话 = 一个隔离工作区（VFS）」做成平台的基本单位：能力、工作流、领域 plugin 都是挂进注册表的一等单位，挂上即对 agent 可见。其上落地的首个产品能力是**有据写作（grounded-write）**——证据驱动、逐句引用、数字逐个对源机检。
+系统的出发点是一个上限问题：
 
-核心设计指标不是 benchmark 准确率，而是**可操作复杂度上限** `f(有限带宽, 抽象, AI 工具)`：用正确的抽象，让有限的人类判断操控尽可能大的任务复杂度。
+```
+可操作复杂度上限 = f(有限带宽, 抽象, AI 工具)
+```
+
+三个变量的地位不同——人的判断带宽有限且**不可扩**，AI 工具由外部演进决定，**只有「抽象」是可设计的**。因此全部工程努力都投在同一件事上：用正确的抽象，让同样多的人类判断操控更大的复杂度。衡量标准是一句话——一个专家能不能靠它把一件更难的事做完，且结果可信。
+
+控制论地基由此确定：**人是低频采样的宏观控制器，agent 是高频的微观控制器**。用户只在离散检查点付出判断，省下的带宽用来抬高复杂度上限。这套地基是领域无关的——它描述「人与 AI 协作完成复杂任务」的控制结构，不绑定任何具体领域。
+
+## 🎯 三条实践
+
+**1 · 把复杂度转成判断队列**
+
+runtime 的核心动作是把压倒性的复杂度压成一条**按杠杆排序、可逐条处置**的队列，交给用户。入队的是高杠杆枢纽：矛盾、覆盖缺口、未核实的载荷性论断、方向选择；微观可自纠项留给 agent 自己收敛。用户只在离散检查点付出判断，省下的带宽用来抬高复杂度上限。
+
+**2 · 交付可核验，由确定性护栏兜底**
+
+数字逐个对源机检（PCN，零 LLM）· 图表由数据直出不经 LLM 复述 · 计算带输入/代码/结果的 sha256 溯源清单。「模型说得挺像」不算数——每个数字都要能回溯到源。仓库自带的[能力演示](#-验证部署)会**独立复算**一遍 agent 产出的每个数字，对不上就红。
+
+**3 · 过程可见、可介入**
+
+思考与工具调用流式外露 · 真停止（在安全点取消，工作线程一并终止）· 软中断插话 · 步数与成本预算闸。人能随时介入，是低频采样控制成立的前提。
+
+## 🧱 平台与功能正交
+
+平台（runtime / harness）领域无关，提供横切服务与统一承载契约；功能是可插拔单位，挂上即对 agent 可见。**平台是放大器的底座，放大发生在功能层。**
+
+已落地两个 workflow 骨架——**有据写作**（检索密集：研究子树 + 写作子树）与**数据计算**（计算密集：异步长作业 + 计算图），加一个领域 plugin。骨架可复数是结构事实。
 
 - 🧩 **组合代数** — `unit ⊂ capability ⊂ workflow` 单一注册表；capability 分 agent-facing（注入工具）与 building-block（编排原语）
-- 🛡️ **数字护栏（PCN）** — 载荷里每个数字逐个对源核验，零 LLM、确定性；未通过入判断队列
-- 📊 **确定性出图** — figures / tables 由数据直出（plotly / seaborn），不经 LLM 复述
-- 💾 **workspace-as-state** — Mirage VFS 把文件夹 / Postgres / URL / git 挂进会话，进度即文件
+- 💾 **workspace-as-state** — Mirage VFS 把文件夹 / Postgres / URL / git 挂进会话，产物落盘即单一真相
 - 🤖 **多 agent 两路并存** — 确定性 fanout（有界 map-reduce）与动态 swarm（spawn + 软中断 + 共享计划）
-- ⏸️ **运行期控制回路** — 真停止（安全点取消）、软中断插话、步数/成本预算闸
 - 🔍 **三粒度检索** — bge-m3 跨语言语义检索 + MMR + 关键词 + 原文精读
 - 🔒 **纵深护栏** — 只读 SQL 中介、擦净 env 的计算沙箱、工具人审闸
 
 > 本项目为 **Python 库 + CLI**，不含 HTTP 服务与 GUI 层。
+>
+> **诚实边界**：实践 2、3 有确定性机制背书、已测；实践 1（判断队列与人在环采样能否真正抬高复杂度上限）是本项目**唯一缺乏外部背书**的核心赌注，需要可证伪实验校准——机器侧消融已做，人评金标准尚缺。见 [architecture.md §6](docs/architecture.md)。
 
-**详情见** → [docs/architecture.md](docs/architecture.md)（设计依据与不变量）· [docs/platform.md](docs/platform.md)（功能承载机制）
+**详情见** → [docs/architecture.md](docs/architecture.md)（第一性原理：北极星、控制论地基、架构不变量）· [docs/platform.md](docs/platform.md)（功能承载机制）
 
 ---
 
@@ -61,16 +86,16 @@ cp .env.example .env         # 填入至少一个 provider 的 API key
 uv run agentic-studio repl --session demo
 
 # 单发对话（'/能力 @plugin 需求' 约定；-c 指定挂哪些能力）
-uv run agentic-studio write -c metric-query "/metric-query 2020 年成都市耕地面积是多少"
+uv run agentic-studio write -c python-exec,plotting "算出斐波那契前 20 项并画成折线图"
 
 # 深度研究：主题 → 带引用的多节报告
-uv run agentic-studio research "耕地非粮化的驱动机制" --corpus ./papers
+uv run agentic-studio research "<你的研究主题>" --corpus ./papers
 
 # 有据写作：领域 plugin + scope JSON，一次性产出简报
-uv run agentic-studio brief cropland-spatiotemporal --scope '{"regions":["成都市"]}'
+uv run agentic-studio brief <plugin 名> --scope '{"...":"..."}'   # 键见该 plugin 的 scope schema
 
 # 动态多 agent：coordinator 自行派生子 agent 协作
-uv run agentic-studio swarm "对比三个区县的耕地变化并汇总" -c metric-query,plotting
+uv run agentic-studio swarm "<需要拆解并行的任务>" -c python-exec,plotting
 
 uv run agentic-studio sessions      # 列举持久会话
 uv run agentic-studio --help        # 全部子命令
@@ -281,7 +306,7 @@ flowchart TB
 | `memory` | capability | ✅ | 分层记忆：`remember` / `recall` / `search_memory` |
 | `skills` | capability | ✅ | 自扩展：运行期自造 / 加载 / 卸载会话 skill |
 | `compaction` | capability | ✅ | 上下文压缩：进展落 `/progress.md` 可续跑检查点 |
-| `cropland-spatiotemporal` | plugin | ✅ | 耕地时空演变简报（配 `/grounded-writing`，端到端已验证） |
+| *（领域 plugin）* | plugin | ✅ | 放在 `skills/<名>/`：SKILL.md + outline / datasource / scope schema，把骨架填成某个领域的形态 |
 
 ---
 
@@ -343,7 +368,7 @@ TAVILY_API_KEY=                   # tavily
 > 已于 2 月取消。缺 key 的 provider 会在**装配期**告警并退回 jina，不会等到 agent 跑一半才吃 401。
 > token 怎么建、免费额度多少，见 [`.env.example`](.env.example)。
 
-运行期开关（均有安全默认，坏值回落而非静默拆闸）：
+运行期开关（均有安全默认；坏值回落到默认，闸门始终在位）：
 
 | 变量 | 默认 | 作用 |
 |---|---|---|

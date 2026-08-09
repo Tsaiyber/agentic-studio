@@ -2,7 +2,7 @@
 
 > 参考：`../codex`（openai/codex，commit c14623d）的 codex-rs ~90 crate。
 > 定位差异：**Codex = 通用编码 agent（终端 CLI + 桌面 app + ChatGPT 云）**；
-> **我们 = 文档生产 studio（deepagents/LangGraph，单机、无云/无多用户）**。
+> **我们 = 领域无关的 agent runtime，主打可核验交付（deepagents/LangGraph，单机、无云/无多用户）**。
 > 故按**功能能力**对标，不逐 crate 比。✅=已有 · ➕=缺且值得补 · ⛔=缺但不在我们范围 · ★=我们的差异化优势。
 >
 > **2026-08-09 更新**：UI 线（桌面壳 / 前端 / 引擎 HTTP API）已整体移除，项目回到纯 Python 库 + CLI。
@@ -27,7 +27,7 @@
 |---|---|---|---|
 | **高** | **Git 集成** | git-utils | 无。Palot/Codex 都有 commit/diff/branch/PR。**建议**：引擎加 git 工具（diff/commit），CLI 侧呈现。 |
 | **高** | **沙箱 + 执行策略** | sandboxing, linux-sandbox, windows-sandbox-rs, bwrap, execpolicy | 无（只有 `approval.py` 人审闸）。若跑 shell/不可信工具，缺 OS 级隔离 + 声明式 allow/deny 策略。**建议**：至少加 execpolicy 式命令白/黑名单；OS 沙箱看是否真要跑任意命令。 |
-| **中** | **Shell/exec 工具** | exec, exec-server, shell-command, shell-escalation | 我们偏文档生产，无通用 shell 执行工具。若要"能跑命令/代码"，缺。**建议**：按需加受控 exec 工具（配合上面的策略/沙箱）。 |
+| **中** | **Shell/exec 工具** | exec, exec-server, shell-command, shell-escalation | 无通用 shell 执行工具（已有 `python-exec` 跑脚本、`compute` 擦净 env 沙箱，但没有裸 shell）。**建议**：按需加受控 exec 工具（配合上面的策略/沙箱）。 |
 | **中** | **文件监听** | file-watcher | 无。DataPanel 现靠手动 ⟳。**建议**：watch workspace → 产物变更自动刷新卡片（live）。 |
 | **中** | **Hooks（生命周期钩子）** | hooks | 无。pre/post 工具、事件钩子利于扩展（Claude Code 也有 hooks）。**建议**：在引擎加 hook 点。 |
 | **中** | **本地模型** | ollama, lmstudio | 只有云 provider。**建议**：加 ollama/lmstudio provider（离线/隐私）。 |
@@ -46,7 +46,7 @@
 
 ## 四、我们有而 Codex 没有（★ 差异化优势）
 - **组合代数**（unit ⊂ capability ⊂ workflow + 声明↔涌现 双轴）：`core/{unit,index,judgment,task}`——结构化能力组织，Codex 无对等抽象。
-- **文档生产领域工作流**：grounded_brief / grounded_write（数字护栏、确定性图表、tracked-changes）——我们的北极星，Codex 不做。
+- **可核验交付**：数字逐个对源机检（PCN）、确定性图表、计算溯源清单——落在 grounded_write / data_compute 两个骨架上，Codex 不做这类交付级可追溯。
 - **Mirage VFS 挂载**：把文件夹 / Postgres / URL / git 挂进会话当 VFS（`infra/resources.py` + mirage_backend）——Codex 无此统一资源挂载。
 - **swarm 动态多 agent** + research/fanout：`infra/swarm/` + `research/fanout.py`。
 
