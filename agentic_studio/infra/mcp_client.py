@@ -75,9 +75,11 @@ class StdioMcpClient:
                      **({"params": params} if params is not None else {})})
 
     def _handshake(self) -> None:
+        from agentic_studio import __version__  # 跟包版本走，别再手抄一份会漂的字面量
+
         self._request("initialize", {
             "protocolVersion": _PROTOCOL, "capabilities": {},
-            "clientInfo": {"name": "agentic-studio", "version": "0.1.0"},
+            "clientInfo": {"name": "agentic-studio", "version": __version__},
         })
         self._notify("notifications/initialized")
 

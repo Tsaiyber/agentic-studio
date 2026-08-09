@@ -1,7 +1,8 @@
 [project]
 name = "agentic-studio"
-version = "0.1.0"
+version = "0.6.0"
 description = "Domain-agnostic agent runtime/harness for verifiable deliverables: composable capability/workflow/plugin units, deterministic guardrails, human-in-the-loop sampling control (deepagents on LangGraph)."
+authors = [{ name = "Tsaiyber" }]
 requires-python = ">=3.12"
 license = { text = "Apache-2.0" }
 dependencies = [

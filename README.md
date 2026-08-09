@@ -2,10 +2,11 @@
 
 **领域无关的 agent runtime / harness** —— 用正确的抽象，让有限的人类判断操控尽可能大的任务复杂度。
 
-![Version](https://img.shields.io/badge/Version-0.1.0-green.svg)
+![Version](https://img.shields.io/badge/Version-0.6.0-green.svg)
 ![Python](https://img.shields.io/badge/Python-3.12+-blue.svg?logo=python&logoColor=white)
 ![uv](https://img.shields.io/badge/uv-0.10-DE5FE9.svg)
 ![License](https://img.shields.io/badge/License-Apache_2.0-green.svg)
+![Made by](https://img.shields.io/badge/made_by-Tsaiyber-1f6feb.svg)
 
 ---
 
@@ -448,6 +449,53 @@ uv run mypy agentic_studio
 
 ---
 
+## 🙏 致谢
+
+本项目站在这些开源项目的肩膀上。「不重造基础设施」是明确的架构纪律（architecture.md 不变量 8）——会话、VFS、文档模型、模型适配、checkpoint 全部交给它们，自造范围只限差异化部分。
+
+**Agent 运行时**
+
+| 项目 | 许可 | 在本项目里承担什么 |
+|---|---|---|
+| [deepagents](https://github.com/langchain-ai/deepagents) | MIT | agent harness：工具循环、中间件、skill 加载 |
+| [LangGraph](https://github.com/langchain-ai/langgraph) | MIT | 图执行与 `SqliteSaver` 持久检查点 |
+| [LangChain](https://github.com/langchain-ai/langchain) | MIT | 模型适配层（`-anthropic` / `-openai` / `-deepseek`） |
+| [langchain-tavily](https://github.com/tavily-ai/langchain-tavily) | MIT | Tavily 检索 provider |
+| [Mirage](https://github.com/strukto-ai/mirage) | Apache-2.0 | 会话隔离虚拟文件系统（workspace-as-state 的地基） |
+| [Docling](https://github.com/docling-project/docling) | MIT | 文档对象模型 |
+| [MCP](https://github.com/modelcontextprotocol) | MIT | 工具挂载协议（本项目实现了同步 stdio 客户端） |
+
+**数据 · 计算 · 出图**
+
+| 项目 | 许可 | 承担什么 |
+|---|---|---|
+| [Plotly](https://github.com/plotly/plotly.py) | MIT | `render_chart` 的交互式 figure（数据直出） |
+| [Matplotlib](https://github.com/matplotlib/matplotlib) · [seaborn](https://github.com/mwaskom/seaborn) | PSF-like / BSD-3 | 简报图表的确定性 PNG 渲染 |
+| [NumPy](https://github.com/numpy/numpy) · [pandas](https://github.com/pandas-dev/pandas) | BSD-3 | 计算骨架的数值与表格底座 |
+| [psycopg](https://github.com/psycopg/psycopg) | LGPL-3.0 | MetricStore 安全取数中介（同步只读） |
+| [asyncpg](https://github.com/MagicStack/asyncpg) | Apache-2.0 | Postgres 挂进 VFS |
+| [pyogrio](https://github.com/geopandas/pyogrio) · [Shapely](https://github.com/shapely/shapely) | MIT / BSD-3 | 读 shapefile（背后是 GDAL 与 GEOS） |
+| [sentence-transformers](https://github.com/UKPLab/sentence-transformers) · [BGE-M3](https://github.com/FlagOpen/FlagEmbedding) | Apache-2.0 / MIT | 跨语言语义检索 |
+| [PyTorch](https://github.com/pytorch/pytorch) | BSD-3 | 向量推理后端 |
+| [yfinance](https://github.com/ranaroussi/yfinance) | Apache-2.0 | 能力演示里的真实行情数据 |
+
+**工程底座**
+
+| 项目 | 许可 | 承担什么 |
+|---|---|---|
+| [Pydantic](https://github.com/pydantic/pydantic) | MIT | `core/` 的全部数据契约 |
+| [Typer](https://github.com/fastapi/typer) · [Rich](https://github.com/Textualize/rich) | MIT | CLI 与终端渲染（思考/工具流的可见性靠它） |
+| [httpx](https://github.com/encode/httpx) | BSD-3 | HTTP 客户端 |
+| [uv](https://github.com/astral-sh/uv) · [Hatch](https://github.com/pypa/hatch) | MIT/Apache-2.0 | 依赖管理与构建；会话私有 `.venv` 也由 uv 拉起 |
+| [Ruff](https://github.com/astral-sh/ruff) · [pytest](https://github.com/pytest-dev/pytest) · [mypy](https://github.com/python/mypy) | MIT | lint / 测试 / 类型检查 |
+| [python-dotenv](https://github.com/theskumar/python-dotenv) · [PyYAML](https://github.com/yaml/pyyaml) | BSD-3 / MIT | 配置与 SKILL/outline 解析 |
+
+模型与服务：[DeepSeek](https://api-docs.deepseek.com/) · [Anthropic Claude](https://docs.claude.com/) · [OpenAI](https://platform.openai.com/docs) · [Jina Reader](https://jina.ai/reader/) · [Tavily](https://tavily.com/) · [Cloudflare Browser Run / Kitesurf](https://developers.cloudflare.com/browser-run/kitesurf/)（Kitesurf 自身构建于 [Blitz](https://github.com/DioxusLabs/blitz)、Firefox 的 [Stylo](https://github.com/servo/stylo) 与 [Boa](https://github.com/boa-dev/boa)）。
+
+> 许可证一列按各项目元数据填写，仅供快速参考；分发前请以各自仓库的 LICENSE 为准。
+
+---
+
 ## 📄 许可证
 
-[Apache License 2.0](LICENSE)
+[Apache License 2.0](LICENSE) · Made by **Tsaiyber**
