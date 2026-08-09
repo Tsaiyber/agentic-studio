@@ -779,6 +779,124 @@ def make_compute_tools(  # noqa: ANN001
     return [run_compute]
 
 
+def make_data_compute_tools(  # noqa: ANN001
+    skills_root, workspace, model_spec, closers, *, full_body=True, mounts=None
+):
+    """data-compute **workflow driver**：agent 用工具编排复杂计算（骨架 B1 的 agent 面）。
+
+    三档同一套语义（不变量 9：只暴露能力级动作，不暴露"跑第 3 步"这类实现微步）：
+    - **简单**：`run_compute`（compute capability，同步秒级）——不在这里，另挂。
+    - **中等**：`dc_submit` 起一个长作业，立刻返回 job_id；`dc_status` / `dc_result` / `dc_cancel`。
+    - **复杂**：`dc_submit_graph` 提交声明式计算图（多分支/循环/检查点），`dc_graph_status` 推进。
+
+    异步是关键：长计算不阻塞 agent 主循环，agent 提交后可以先干别的、**跨回合**回来查
+    （工作区即状态）。图的推进是 poll 驱动的，故引擎重启后下一次查询自然从检查点接上。
+    """
+    from agentic_studio.core.compute_plan import ComputePlan
+    from agentic_studio.infra.compute_graph import ComputeGraph
+    from agentic_studio.infra.compute_jobs import ComputeJobRunner
+
+    jobs = ComputeJobRunner(workspace)
+    graphs = ComputeGraph(workspace)
+
+    def _fmt(st: dict) -> str:
+        parts = [f"[{st['state']}] {st.get('job_id') or st.get('graph_id')}"]
+        if st.get("progress"):
+            parts.append(f"进度 {st['progress']}")
+        if st.get("running"):
+            parts.append(f"在跑: {', '.join(st['running'])}")
+        if st.get("outputs"):
+            parts.append(f"产物: {', '.join(st['outputs'])}")
+        if st.get("error"):
+            parts.append(f"错误: {st['error']}")
+        return " · ".join(parts)
+
+    @tool
+    def dc_submit(code: str, timeout: float | None = None, name: str = "") -> str:
+        """提交一个**长时计算作业**（异步，立刻返回 job_id，不阻塞对话）。
+
+        代码在受控沙箱里跑：cwd 是作业目录，读 `inputs/`、写 `outputs/`（相对路径）；env 已擦净，
+        读不到任何 DSN/密钥。适合跑几分钟到几十分钟的处理。提交后用 dc_status 查、dc_result 取。
+        超时（秒）由沙箱自己执行，不依赖你来轮询。"""
+        jid = jobs.submit(code, timeout=timeout, name=name)
+        return f"已提交作业 {jid}（异步在跑）。用 dc_status('{jid}') 查进度。"
+
+    @tool
+    def dc_status(job_id: str) -> str:
+        """查一个计算作业的状态。
+
+        running / succeeded / failed / timeout / cancelled / interrupted。"""
+        return _fmt(jobs.status(job_id))
+
+    @tool
+    def dc_result(job_id: str) -> str:
+        """取一个已完成作业的结果：产物清单、stdout 尾、溯源清单路径（manifest.json）。"""
+        r = jobs.result(job_id)
+        if r["state"] not in ("succeeded", "failed", "timeout", "cancelled", "interrupted"):
+            return _fmt(r) + "（尚未结束）"
+        body = _fmt(r)
+        if r.get("stdout"):
+            body += f"\n--- stdout ---\n{r['stdout'][-2000:]}"
+        if r.get("stderr") and r["state"] != "succeeded":
+            body += f"\n--- stderr ---\n{r['stderr'][-1000:]}"
+        return body + f"\n产物在 {r.get('outputs_dir')}，溯源在 {r.get('manifest_path')}"
+
+    @tool
+    def dc_cancel(job_id: str) -> str:
+        """取消一个还在跑的计算作业（区别于停止本回合）。"""
+        return _fmt(jobs.cancel(job_id))
+
+    @tool
+    def dc_jobs() -> str:
+        """列出本会话所有计算作业及其状态（最近的在前）。"""
+        rows = jobs.list()
+        if not rows:
+            return "（还没有计算作业）"
+        return "\n".join(f"- {r['job_id']} [{r['state']}] {r.get('name', '')}" for r in rows)
+
+    @tool
+    def dc_submit_graph(plan_json: str) -> str:
+        """提交一张**计算图**（复杂计算：多分支 / 循环 / 检查点），异步执行，立刻返回 graph_id。
+
+        plan_json 形如：
+        {"name":"库容", "steps":[
+          {"id":"prep","code":"...写 outputs/x.json..."},
+          {"id":"solve","needs":["prep"],"code":"...读 inputs/prep/x.json...",
+           "repeat":{"until":{"step":"solve","file":"m.json","key":"err","lt":0.01},"max_iters":8}},
+          {"id":"report","needs":["solve"],
+           "when":{"step":"solve","file":"m.json","key":"ok","equals":true},"code":"..."}]}
+
+        规则：① 上游产物自动投放到下游的 `inputs/<上游id>/`；循环时上一轮产物在 `inputs/_prev/`。
+        ② 分支(when)与循环(until)的判据必须是**确定性谓词**——读某步 outputs 里某个 JSON 的字段
+        与阈值比较，不能是主观判断（否则不可复现）。③ 每步一个沙箱作业，各有溯源清单。
+        ④ 坏图（重复 id / 未知依赖 / 成环）在提交期就被拒。"""
+        try:
+            plan = ComputePlan.model_validate_json(plan_json)
+            gid = graphs.submit(plan)
+        except ValueError as e:
+            return f"[✗ 计算图被拒] {e}"
+        return f"已提交计算图 {gid}。用 dc_graph_status('{gid}') 推进并查看进度。"
+
+    @tool
+    def dc_graph_status(graph_id: str) -> str:
+        """推进并查看一张计算图（poll 驱动：每次调用把图往前推一格，幂等）。"""
+        st = graphs.status(graph_id)
+        lines = [_fmt(st)]
+        for sid, e in st["steps"].items():
+            lines.append(f"  - {sid}: {e.get('state')}"
+                         + (f" (iter {e['iter']})" if e.get("iter") else "")
+                         + (f" ⚠ {e['error']}" if e.get("error") else ""))
+        return "\n".join(lines)
+
+    @tool
+    def dc_graph_cancel(graph_id: str) -> str:
+        """取消整张计算图（杀掉在跑的步骤，未起的标记取消）。"""
+        return _fmt(graphs.cancel(graph_id))
+
+    return [dc_submit, dc_status, dc_result, dc_cancel, dc_jobs,
+            dc_submit_graph, dc_graph_status, dc_graph_cancel]
+
+
 def build_default_unit_registry() -> UnitRegistry:
     """内置功能单位（§7）：capability 带工具工厂；workflow 先 manifest-only（经驱动器调）。
 
@@ -798,6 +916,22 @@ def build_default_unit_registry() -> UnitRegistry:
                    "gw_revise", "gw_judgments", "gw_resolve_judgment"],
         ),
         factory=make_grounded_write_tools, origin="builtin",
+    )
+    # data-compute：**第二个 workflow 骨架**（platform §1「骨架×领域」的第二个样本）。
+    # 与写作骨架并列注册 → 「骨架可复数」从断言变成注册表里的结构事实。
+    # grounding 的第二形态：计算 grounding（结果⊆计算⊆输入、可复现），由每步的 manifest 承载；
+    # 对照写作骨架的保真 grounding（重读来源核对论断）。architecture 不变量 4。
+    reg.register(
+        UnitManifest(
+            name="data-compute", kind=UnitKind.WORKFLOW,
+            execution_mode=ExecutionMode.GUARDED,  # 出交付物、跑代码：禁运行期注入工具 + 禁 exec
+            description="数据计算：agent 编排复杂计算——异步长作业 + 多分支/循环/检查点计算图，"
+                        "全程受控沙箱（env 擦净）+ 溯源清单（/data-compute）",
+            composes=[NUMBER_CHECK],  # 输出数字须对得上计算产物（B2 与写作骨架共用同一原语）
+            tools=["dc_submit", "dc_status", "dc_result", "dc_cancel", "dc_jobs",
+                   "dc_submit_graph", "dc_graph_status", "dc_graph_cancel"],
+        ),
+        factory=make_data_compute_tools, origin="builtin",
     )
     # 可复用编排原语（building-block；agent_facing=False；供上面的 workflow 组合，不作 agent tool）
     register_building_blocks(reg)

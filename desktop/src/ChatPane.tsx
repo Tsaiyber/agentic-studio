@@ -25,7 +25,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 
 import * as Ic from "./icons";
 
-const ENGINE = "http://127.0.0.1:8765";
+import { ENGINE } from "./engine";
 
 interface ApprovalReq {
   req_id: string;

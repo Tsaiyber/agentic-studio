@@ -16,7 +16,7 @@ import * as Ic from "./icons";
 // #5 懒加载 plotly（用到图才下载，缩小初始包）
 const PlotView = lazy(() => import("./PlotView").then((m) => ({ default: m.PlotView })));
 
-const ENGINE = "http://127.0.0.1:8765";
+import { ENGINE } from "./engine";
 
 interface Entry {
   name: string;

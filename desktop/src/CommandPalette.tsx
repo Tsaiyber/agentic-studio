@@ -2,7 +2,7 @@ import { CommandPalette as AxCommandPalette } from "@astryxdesign/core/CommandPa
 import { createStaticSource } from "@astryxdesign/core/Typeahead";
 import { useEffect, useMemo, useState } from "react";
 
-const ENGINE = "http://127.0.0.1:8765";
+import { ENGINE } from "./engine";
 
 export interface Cmd {
   id: string;

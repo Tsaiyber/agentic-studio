@@ -57,16 +57,17 @@ def test_default_registry_unifies_caps_and_workflows():
         "metric-query", "geoio", "plotting", "python-exec",
         "memory", "skills", "compaction", "compute",
         "research-loop", "recursive-fanout", "writing-microloop", "number-check"}
-    # grounded-writing 现为真 workflow（组合上述原语）；grounded-write 为向后兼容别名
+    # grounded-writing / data-compute 是两个真 workflow 骨架（「骨架可复数」＝注册表里的结构事实，
+    # 不是断言）；grounded-write 为向后兼容别名
     assert {m.name for m in reg.list(UnitKind.WORKFLOW)} == {
-        "grounded-writing", "grounded-write", "deepresearch"}
+        "grounded-writing", "data-compute", "grounded-write", "deepresearch"}
 
 
 def test_mountable_excludes_building_blocks():
     """可挂载集 = 叶子能力 + workflow driver；building-block 原语不可直接挂载（守不变量 9）。"""
     reg = build_default_unit_registry()
     assert {m.name for m in reg.mountable()} == {
-        "grounded-writing", "metric-query", "geoio", "plotting", "python-exec",
+        "grounded-writing", "data-compute", "metric-query", "geoio", "plotting", "python-exec",
         "memory", "skills", "compaction", "compute"}
     # building-block 原语注册在案（可被组合）但 agent_facing=False
     assert reg.get("writing-microloop").manifest.agent_facing is False
@@ -128,3 +129,40 @@ def test_build_unit_registry_scans_plugins(tmp_path):
     assert m.resources[0].kind == "db" and m.resources[0].ref == "CROPLAND_DSN"
     # 三类同表(capability + workflow + plugin)
     assert reg.list(UnitKind.CAPABILITY) and reg.list(UnitKind.WORKFLOW)
+
+
+def test_platform_carries_two_workflow_skeletons():
+    """「骨架×领域」的第二个样本：data-compute 与 grounded-writing 并列为 workflow 骨架。
+
+    只有一个骨架时，「平台通用」与「building-block 可复用」都是未证的断言。
+    两个骨架 + 共用 number-check 原语 → 复用从纸面变结构事实。
+    """
+    from agentic_studio.core.unit import ExecutionMode
+    from agentic_studio.session.build import resolve_units
+    reg = build_default_unit_registry()
+
+    dc = reg.get("data-compute").manifest
+    assert dc.kind is UnitKind.WORKFLOW
+    assert dc.execution_mode is ExecutionMode.GUARDED    # 出交付物、跑代码 → 禁注入 + 禁 exec
+    assert "number-check" in dc.composes                 # 与写作骨架共用同一原语
+
+    # 两个骨架都注入自己的 driver，都不注入 building-block 原语（守不变量 9）
+    caps, mode = resolve_units(["data-compute"], reg)
+    assert caps == ["data-compute"] and mode is ExecutionMode.GUARDED
+
+    # 骨架各自的 agent 面互不重叠（各是能力级动作，不是实现微步）
+    gw_tools = set(reg.get("grounded-writing").manifest.tools)
+    dc_tools = set(dc.tools)
+    assert gw_tools and dc_tools and not (gw_tools & dc_tools)
+    assert {"dc_submit", "dc_submit_graph", "dc_graph_status"} <= dc_tools
+
+
+def test_data_compute_driver_yields_agent_facing_tools(tmp_path):
+    """driver 工厂产出的是 agent 可见的能力级动作（提交/查状态/取结果/取消），不暴露实现微步。"""
+    from agentic_studio.workflows.chat_runtime import make_data_compute_tools
+    tools = make_data_compute_tools(str(tmp_path), str(tmp_path), "fake:model", [])
+    names = {t.name for t in tools}
+    assert names == {"dc_submit", "dc_status", "dc_result", "dc_cancel", "dc_jobs",
+                     "dc_submit_graph", "dc_graph_status", "dc_graph_cancel"}
+    # 不该出现「推进第 N 步」「写检查点」这类实现级动作
+    assert not any("step" in n or "checkpoint" in n for n in names)

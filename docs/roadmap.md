@@ -44,12 +44,12 @@
 - **B1 数据计算骨架与受控计算 sandbox**
   动机：第二种 workflow 骨架（了解数据 → 组织数据 → 组织计算环境 → 计算 → 输出，platform.md §1）；首个领域为水库库容计算。
   落点：数据计算骨架的阶段编排；受控计算 sandbox（隔离环境，无 DSN / env / 网络，仅运行纯计算并读取已组织数据，落于权限围栏第 3 道，platform.md §8.2）——区别于打开 `allow_exec`。
-  依赖：A2（plugin 绑定）。状态：待设计（含安全设计）。
+  依赖：A2（plugin 绑定）。状态：**已建（三档：简单/中等/复杂）**——`ComputeSandbox`(同步秒级) + `infra/compute_jobs.py::ComputeJobRunner`(异步长作业：提交即返回、状态落盘跨进程、可取消、超时自执行) + `core/compute_plan.py` + `infra/compute_graph.py`(计算图：多分支/循环/**每步检查点**，poll 驱动幂等推进，指纹驱动增量重跑)。`data-compute` **已与 grounded-writing 并列注册为 workflow 骨架**（GUARDED，共用 number-check 原语）→「骨架可复数」成为注册表里的结构事实。26 测。**设计已转向**（见 data-compute-skeleton.md §7，原「research-loop→writing-microloop」框法作废）：骨架本质是 agent 编排的**异步**计算。仍待：图的并发闸；首个领域 plugin 接入（geoio 现为 capability）。
 
 - **B2 计算 grounding**
   动机：计算骨架的交付级 grounding 形态（architecture.md 不变量 4）：结果 ⊆ 计算 ⊆ 输入，过程可复现、构造即有据。
   落点：记录公式 / 代码 / 输入 / 计算环境；将 number_check 的“确定性、构造即有据”哲学扩展到计算溯源。
-  依赖：B1。状态：待设计。
+  依赖：B1。状态：**已建（承载层）**——每个作业/每一步产 `manifest.json`（inputs/code/outputs 的 sha256 + python + stdout），「结果⊆计算⊆输入、可复现」由此可第三方复核；**检查点复用同一份指纹**，不另造状态。仍待：把交付物里的数字经 `number-check` 对齐计算产物（与写作骨架共用同一原语，manifest 即证据源）。
 
 ### C. 执行与多 agent
 

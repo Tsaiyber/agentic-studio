@@ -10,7 +10,7 @@ import { useMode } from "./mode";
 import { SettingsDrawer } from "./SettingsDrawer";
 import { SkillsDrawer } from "./SkillsDrawer";
 
-const ENGINE = "http://127.0.0.1:8765";
+import { ENGINE } from "./engine";
 
 // 新对话归入项目（前端组织，与 LeftNav 共用 localStorage 键）
 const assignToProject = (project: string, id: string) => {

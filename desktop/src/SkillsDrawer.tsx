@@ -7,7 +7,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { useCallback, useEffect, useState } from "react";
 
 // 插件 / 技能面板（Astryx Dialog）：内置 工作流/能力/plugin + 本会话 agent 自造的 skill（可删）。
-const ENGINE = "http://127.0.0.1:8765";
+import { ENGINE } from "./engine";
 
 interface Unit {
   name: string;

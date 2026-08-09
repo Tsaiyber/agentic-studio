@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 
 // 懒加载 plotly（用到图才下载）。
 const PlotView = lazy(() => import("./PlotView").then((m) => ({ default: m.PlotView })));
-const ENGINE = "http://127.0.0.1:8765";
+import { ENGINE } from "./engine";
 
 interface Figure {
   data?: unknown[];

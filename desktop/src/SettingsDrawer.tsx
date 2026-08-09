@@ -12,7 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { type Mode, useMode } from "./mode";
 
-const ENGINE = "http://127.0.0.1:8765";
+import { ENGINE } from "./engine";
 
 interface Mcp {
   name: string;

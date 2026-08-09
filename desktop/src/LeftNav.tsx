@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import * as Ic from "./icons";
 
 // 左栏（Astryx SideNav，参考 Codex/Claude Code）：导航项 + 项目树（项目下挂对话）+ workspace 页脚。
-const ENGINE = "http://127.0.0.1:8765";
+import { ENGINE } from "./engine";
 
 interface Sess {
   session_id: string;
